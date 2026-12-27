@@ -24,7 +24,7 @@ namespace MIISHandler.FMSources
             if (parameters.Length == 0)
                 throw new Exception("Data file not specified!!");
 
-            string filePath = FilesEnumeratorHelper.GetFolderAbsPathFromName(parameters[0]);
+            string filePath = FilesEnumeratorHelper.GetFolderAbsPathFromName(parameters[0], currentFile?.FilePath);
 
             if (!File.Exists(filePath))
                 throw new Exception($"The file {filePath} does not exist!!");

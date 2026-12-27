@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Web;
 using MIISFilesEnumeratorFMS;
+using MIISHandler.Runtime;
 
 namespace MIISHandler.FMSources
 {
@@ -55,7 +56,7 @@ namespace MIISHandler.FMSources
             //Check if there's a folder specified
             if (parameters.Length == 0)
                 throw new Exception("Folder not specified!!");
-            string folderPath = FilesEnumeratorHelper.GetFolderAbsPathFromName(parameters[0]);
+            string folderPath = FilesEnumeratorHelper.GetFolderAbsPathFromName(parameters[0], currentFile?.FilePath);
 
             //Second parameter: include files in subfolders
             //Include top folder only or all subfolders
@@ -80,22 +81,22 @@ namespace MIISHandler.FMSources
             IEnumerable<MarkdownFile> allFiles = FilesEnumeratorHelper.GetAllFilesFromFolder(folderPath, topOnly, includeDefFiles);
 
             //File caching dependencies
-            FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, allFiles, topOnly);
+            FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, allFiles, topOnly, includeDefFiles);
 
             //Filter only those that are published
             IEnumerable<MIISFile> publishedFilesProxies = FilesEnumeratorHelper.OnlyPublished(allFiles);
             int numPublishedFiles = publishedFilesProxies.Count();
 
             //Filter by tag or category from QueryString params
-            NameValueCollection qs = HttpContext.Current.Request.QueryString;
-            if (!string.IsNullOrWhiteSpace(qs["tag"]))  //More specific, takes precedence
+            NameValueCollection qs = MIISRuntimeContext.Current.QueryString;
+            if (qs != null && !string.IsNullOrWhiteSpace(qs["tag"]))  //More specific, takes precedence
             {
                 string tag = qs["tag"].ToLowerInvariant();
                 publishedFilesProxies = from file in publishedFilesProxies
                                         where file.Tags.Contains<string>(tag)
                                         select file;
             }
-            else if (!string.IsNullOrWhiteSpace(qs["categ"]))
+            else if (qs != null && !string.IsNullOrWhiteSpace(qs["categ"]))
             {
                 string categ = qs["categ"].ToLowerInvariant();
                 publishedFilesProxies = from file in publishedFilesProxies

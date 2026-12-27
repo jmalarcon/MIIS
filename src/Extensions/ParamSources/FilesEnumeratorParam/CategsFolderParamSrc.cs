@@ -4,6 +4,7 @@ using System.Linq;
 using System.Web;
 using System.Web.Caching;
 using MIISFilesEnumeratorFMS;
+using MIISHandler.Runtime;
 
 namespace MIISHandler.FMSources
 {
@@ -35,7 +36,7 @@ namespace MIISHandler.FMSources
             //Check if there's a folder specified
             if (parameters.Length == 0)
                 throw new Exception("Folder not specified!!");
-            string folderPath = FilesEnumeratorHelper.GetFolderAbsPathFromName(parameters[0]);
+            string folderPath = FilesEnumeratorHelper.GetFolderAbsPathFromName(parameters[0], currentFile?.FilePath);
 
             //Include top folder only or all subfolders (second parameter)
             bool topOnly = true;
@@ -57,15 +58,15 @@ namespace MIISHandler.FMSources
 
             string cacheKey = folderPath + "_categs" + "_" + topOnly + "_" + includeDefFiles;
             //Check if tags are already cached
-            var categs = HttpRuntime.Cache[cacheKey];
+            var categs = MIISRuntimeContext.Current.CacheGet(cacheKey);
 
             if (categs == null)    //Get tags from disk
             {
                 //Get al files in the folder (and subfolders if indicated), without specific ordering (we don't need it and it'll save some processing time)
-                IEnumerable<MarkdownFile> allFiles = FilesEnumeratorHelper.GetAllFilesFromFolder(folderPath, topOnly);
+                IEnumerable<MarkdownFile> allFiles = FilesEnumeratorHelper.GetAllFilesFromFolder(folderPath, topOnly, includeDefFiles);
 
                 //Filter only those that are published
-                var publishedFilesProxies = FilesEnumeratorHelper.OnlyPublished(allFiles);
+                var publishedFilesProxies = FilesEnumeratorHelper.OnlyPublished(allFiles).ToList();
 
                 //Get all the different categories in the published files (if any)
                 HashSet<string> hCategs = new HashSet<string>();
@@ -75,22 +76,26 @@ namespace MIISHandler.FMSources
                 }
 
                 //Get the number of files in each category
-                categs = from c in hCategs
+                categs = (from c in hCategs
                           select new
                           {
                               name = c,
                               count = (from f in publishedFilesProxies
                                        where f.Categories.Contains<string>(c)
                                        select f).Count()
-                          };
+                          }).ToList();
 
                 //FILE CACHING
-                FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, allFiles, topOnly);
+                FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, allFiles, topOnly, includeDefFiles);
 
                 //Add categories to cache depending on the folder and the time until the next published file
                 FilesEnumeratorHelper.AddFileListToCache(folderPath, cacheKey,
                                                    FilesEnumeratorHelper.NumSecondsToNextFilePubDate(allFiles),
                                                    categs, topOnly);
+            }
+            else
+            {
+                FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, null, topOnly, includeDefFiles);
             }
 
             return categs;

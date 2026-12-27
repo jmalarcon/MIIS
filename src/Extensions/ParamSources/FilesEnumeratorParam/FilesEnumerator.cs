@@ -5,6 +5,7 @@ using System.Web;
 using System.Web.Caching;
 using System.Linq;
 using MIISHandler;
+using MIISHandler.Runtime;
 
 namespace MIISFilesEnumeratorFMS
 {
@@ -32,7 +33,6 @@ namespace MIISFilesEnumeratorFMS
             if (!Directory.Exists(folderPath))
             {
                 throw new DirectoryNotFoundException("Folder does not exist!!");
-                //return new List<MarkdownFile>();
             }
 
             //Search top directory only or all subdirectories too
@@ -65,14 +65,14 @@ namespace MIISFilesEnumeratorFMS
         {
             //Try to read from the results cache
             string cacheKey = folderPath + "_files" + "_" + topFolderOnly + "_" + includeDefFiles;
-            IEnumerable<MarkdownFile> allFiles = HttpRuntime.Cache[cacheKey] as IEnumerable<MarkdownFile>;
+            IEnumerable<MarkdownFile> allFiles = MIISRuntimeContext.Current.CacheGet(cacheKey) as IEnumerable<MarkdownFile>;
 
             if (allFiles == null)   //Read files from disk if not in the cache
             {
                 string[] excludedFileNames = EXCLUDED_FILE_NAMES;  //Default action
                 if (includeDefFiles)
                     excludedFileNames = new string[] { };   //Empty: don't exclude anything
-                allFiles = GetAllFilesFromFolderInternal(folderPath, topFolderOnly, excludedFileNames).OrderByDescending<MarkdownFile, DateTime>(f => f.Date);   //Oldest file first (this is the most common way to use them)
+                allFiles = GetAllFilesFromFolderInternal(folderPath, topFolderOnly, excludedFileNames).OrderByDescending<MarkdownFile, DateTime>(f => f.Date).ToList();   //Oldest file first (this is the most common way to use them)
                 //Add sorted files to cache depending on the folder and the time until the next published file
                 AddFileListToCache(folderPath, cacheKey, NumSecondsToNextFilePubDate(allFiles), allFiles, topFolderOnly);
             }
@@ -103,23 +103,32 @@ namespace MIISFilesEnumeratorFMS
         /// <param name="folderPath"></param>
         /// <param name="allFiles"></param>
         /// <param name="topOnly">If only the top folder is being watched</param>
-        public static void AddFileCacheDependencies(MIISFile currentFile, string folderPath, IEnumerable<MarkdownFile> allFiles, bool topOnly)
+        public static void AddFileCacheDependencies(MIISFile currentFile, string folderPath, IEnumerable<MarkdownFile> allFiles, bool topOnly, bool includeDefFiles = false)
         {
-            if (topOnly)
-            { 
-                //Establish the processed folder as a caching dependency for the current file this FM souce is working on
-                currentFile.AddFileDependency(folderPath);
-            }
-            else
+            //Always record structured folder dependency for incremental static builds
+            currentFile.AddFolderDependency(folderPath, topOnly, includeDefFiles);
+
+            if (!MIISRuntimeContext.Current.IsStaticMode)
             {
-                //Add an special FolderTreeCacheDependency to watch all the subfolders
-                currentFile.AddFileDependency(new FolderTreeCacheDependency(folderPath));
+                if (topOnly)
+                { 
+                    //Establish the processed folder as a caching dependency for the current file this FM souce is working on
+                    currentFile.AddFileDependency(folderPath);
+                }
+                else
+                {
+                    //Add an special FolderTreeCacheDependency to watch all the subfolders
+                    currentFile.AddFileDependency(new FolderTreeCacheDependency(folderPath));
+                }
             }
 
             //If any of the files has a (publishing) date later than now, then add the first one as a cache dependency to refresh the listings at that point
-            double maxDateSecs = NumSecondsToNextFilePubDate(allFiles);
-            if (maxDateSecs > 0)
-                currentFile.SetCachingTimeOut(maxDateSecs);
+            if (allFiles != null)
+            {
+                double maxDateSecs = NumSecondsToNextFilePubDate(allFiles);
+                if (maxDateSecs > 0)
+                    currentFile.SetCachingTimeOut(maxDateSecs);
+            }
         }
 
         /// <summary>
@@ -132,7 +141,14 @@ namespace MIISFilesEnumeratorFMS
         /// <param name="topOnly">If only the top folder is to be watched for changes to invalidate the cache</param>
         public static void AddFileListToCache(string folderPath, string cacheKey, double maxDateSecs, object result, bool topOnly)
         {
-            if (HttpRuntime.Cache[cacheKey] != null) return;
+            IMIISRuntimeContext runtime = MIISRuntimeContext.Current;
+            if (runtime.CacheGet(cacheKey) != null) return;
+
+            if (runtime.IsStaticMode)
+            {
+                runtime.CacheSet(cacheKey, result);
+                return;
+            }
 
             CacheDependency dep;
             if (topOnly)
@@ -141,11 +157,7 @@ namespace MIISFilesEnumeratorFMS
                 dep = new FolderTreeCacheDependency(folderPath);
             
             //If any of the files has a (publishing) date later than now, then add the first one as a cache dependency to refresh the cache at that point
-            if (maxDateSecs > 0)    //Add dependency with a maximum period of validity
-                HttpRuntime.Cache.Insert(cacheKey, result, dep,
-                    DateTime.UtcNow.AddSeconds(maxDateSecs), Cache.NoSlidingExpiration);
-            else  //Just add the folder as a dependency
-                HttpRuntime.Cache.Insert(cacheKey, result, dep);
+            runtime.CacheSet(cacheKey, result, specialDependencies: new[] { dep }, timeoutSeconds: maxDateSecs);
         }
 
         /// <summary>
@@ -175,14 +187,12 @@ namespace MIISFilesEnumeratorFMS
         /// </summary>
         /// <param name="folderRelPath">Relative url path, such as "./", "/folder/" or "../posts/"</param>
         /// <returns></returns>
-        public static string GetFolderAbsPathFromName(string folderRelPath)
+        public static string GetFolderAbsPathFromName(string folderRelPath, string currentFilePath = null)
         {
             //Check if there's a folder specified
             string folder = folderRelPath.Trim();
-            HttpContext ctx = HttpContext.Current;
             //Return absolute path for folder
-            string folderAbsPath = ctx.Server.MapPath(folder);
-            return folderAbsPath;
+            return MIISRuntimeContext.Current.MapPath(folder, currentFilePath);
         }
 
         /// <summary>

@@ -1,6 +1,6 @@
 ﻿using DotLiquid;
 using System;
-using System.Web;
+using MIISHandler.Runtime;
 
 namespace MIISHandler.Filters
 {
@@ -28,15 +28,7 @@ namespace MIISHandler.Filters
             if (input.ToLower().StartsWith("http://") || input.ToLower().StartsWith("https://"))
                 return input;
 
-            //Now check if it's a relative URl or not (it starts with ~/ or not)
-            if (input.StartsWith("~/"))
-                return VirtualPathUtility.ToAbsolute(input);
-
-            //Finally, if it's a relative URL, it'll be relative to the current request path, so transform it acordingly
-            //Get current file's base folder
-            string currentFolderBasepath = VirtualPathUtility.GetDirectory(VirtualPathUtility.ToAbsolute(HttpContext.Current.Request.Url.LocalPath));
-            //combine the base with the specified path
-            return VirtualPathUtility.Combine(currentFolderBasepath, input);
+            return MIISRuntimeContext.Current.ToAbsoluteUrl(input);
         }
 
         /// <summary>
@@ -54,8 +46,7 @@ namespace MIISHandler.Filters
             //Get the relative URL
             string relUrl = RelativeUrl(input);
             //And transform it to an absolute URL
-            HttpContext _ctx = HttpContext.Current;
-            return $"{_ctx.Request.Url.Scheme}{System.Uri.SchemeDelimiter}{_ctx.Request.Url.Authority}{relUrl}";
+            return $"{MIISRuntimeContext.Current.BaseUrl}{relUrl}";
         }
     }
 }

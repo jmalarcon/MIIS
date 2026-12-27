@@ -4,6 +4,7 @@ using System.Collections.Specialized;
 using System.Linq;
 using System.Web;
 using MIISFilesEnumeratorFMS;
+using MIISHandler.Runtime;
 
 namespace MIISHandler.FMSources
 {
@@ -44,9 +45,9 @@ namespace MIISHandler.FMSources
             var currentFiles = FilesFromFolderParamSrc.GetFilesFromParameters(currentFile, parameters);
 
             //Get current page from QS
-            NameValueCollection qs = HttpContext.Current.Request.QueryString;
+            NameValueCollection qs = MIISRuntimeContext.Current.QueryString;
             int page = 1;
-            if (!string.IsNullOrWhiteSpace(qs["page"]))
+            if (qs != null && !string.IsNullOrWhiteSpace(qs["page"]))
             {
                 _ = int.TryParse(qs["page"], out page);
             }
