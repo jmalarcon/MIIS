@@ -33,6 +33,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MIISdotliquid", "..\MIISdot
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MIIS.Cli", "MIIS.Cli\MIIS.Cli.csproj", "{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MIIS.Tests", "MIIS.Tests\MIIS.Tests.csproj", "{F1A9B7E3-42C8-4D15-8E70-9C2A5F3D6B18}"
+EndProject
 Global
 	GlobalSection(SharedMSBuildProjectFiles) = preSolution
 		..\IISHelpers\IISHelpers.projitems*{80934ba3-4d14-4dd1-ab2c-6466fce8e791}*SharedItemsImports = 4
@@ -79,6 +81,10 @@ Global
 		{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F1A9B7E3-42C8-4D15-8E70-9C2A5F3D6B18}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F1A9B7E3-42C8-4D15-8E70-9C2A5F3D6B18}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F1A9B7E3-42C8-4D15-8E70-9C2A5F3D6B18}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F1A9B7E3-42C8-4D15-8E70-9C2A5F3D6B18}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

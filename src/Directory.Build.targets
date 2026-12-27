@@ -1,0 +1,6 @@
+<Project>
+  <!-- Automatically use restored .NET Framework 4.5 reference assemblies for v4.5 projects when the v4.5 Developer Pack is not installed globally -->
+  <PropertyGroup Condition="'$(TargetFrameworkVersion)' == 'v4.5' and !Exists('$(MSBuildProgramFiles32)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.5\mscorlib.dll') and Exists('$(MSBuildThisFileDirectory)packages\Microsoft.NETFramework.ReferenceAssemblies.net45.1.0.0\build\.NETFramework\v4.5\mscorlib.dll')">
+    <TargetFrameworkRootPath>$(MSBuildThisFileDirectory)packages\Microsoft.NETFramework.ReferenceAssemblies.net45.1.0.0\build\</TargetFrameworkRootPath>
+  </PropertyGroup>
+</Project>

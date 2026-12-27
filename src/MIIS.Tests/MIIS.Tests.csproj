@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="xunit" Version="2.6.6" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.6">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MIISHandler\MIISHandler.csproj" />
+    <ProjectReference Include="..\MIIS.Cli\MIIS.Cli.csproj" />
+    <ProjectReference Include="..\Extensions\ParamSources\FilesEnumeratorParam\MIISFilesEnumeratorFMS.csproj" />
+    <ProjectReference Include="..\Extensions\Filters\MIISLiquidFilters\MIISLiquidFilters.csproj" />
+    <ProjectReference Include="..\Extensions\Tags\MIISYouTubeTag\MIISYouTubeTag.csproj" />
+    <ProjectReference Include="..\SampleExtensions\MIISToTitleCaseFilter\MIISTitleCaseSampleFilter.csproj" />
+    <ProjectReference Include="..\SampleExtensions\MIISRandomParamSample\MIISRandomParamSample.csproj" />
+  </ItemGroup>
+
+</Project>

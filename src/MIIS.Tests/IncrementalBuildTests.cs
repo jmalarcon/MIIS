@@ -1,0 +1,247 @@
+using System;
+using System.IO;
+using System.Linq;
+using MIIS.Cli;
+using Xunit;
+
+namespace MIIS.Tests
+{
+    public sealed class IncrementalBuildTests : IDisposable
+    {
+        private readonly string _workDir;
+        private readonly string _siteDir;
+        private readonly string _outDir;
+
+        public IncrementalBuildTests()
+        {
+            _workDir = Path.Combine(Path.GetTempPath(), "miis-inc-test-" + Guid.NewGuid().ToString("N"));
+            _siteDir = Path.Combine(_workDir, "site");
+            _outDir = Path.Combine(_workDir, "out");
+            CreateMiniSite();
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_workDir))
+                Directory.Delete(_workDir, true);
+        }
+
+        private void CreateMiniSite()
+        {
+            Directory.CreateDirectory(Path.Combine(_siteDir, "Templates", "basic", "includes"));
+            Directory.CreateDirectory(Path.Combine(_siteDir, "Templates", "basic", "components"));
+            Directory.CreateDirectory(Path.Combine(_siteDir, "Templates", "basic", "css"));
+            Directory.CreateDirectory(Path.Combine(_siteDir, "posts"));
+            Directory.CreateDirectory(Path.Combine(_siteDir, "assets"));
+
+            File.WriteAllText(Path.Combine(_siteDir, "Web.config"), @"<?xml version=""1.0""?>
+<configuration>
+  <appSettings>
+    <add key=""SiteTitle"" value=""MiniSite"" />
+    <add key=""MIIS:TemplateName"" value=""basic"" />
+    <add key=""MIIS:Layout"" value=""main.html"" />
+    <add key=""MIIS:toc"" value=""~/toc.md"" />
+    <add key=""MIIS:Caching"" value=""false"" />
+  </appSettings>
+</configuration>");
+
+            File.WriteAllText(Path.Combine(_siteDir, "Templates", "basic", "includes", "header.html"),
+                "<header>{{SiteTitle}}</header>");
+            File.WriteAllText(Path.Combine(_siteDir, "Templates", "basic", "main.html"),
+                "<html><body>{{$includes/header.html}}<nav>{{toc}}</nav><aside>{{*-side}}</aside><main>{{content}}</main></body></html>");
+            File.WriteAllText(Path.Combine(_siteDir, "Templates", "basic", "components", "box.html"),
+                "<div class=\"box\"><h3>{{heading}}</h3>{{content}}</div>");
+            File.WriteAllText(Path.Combine(_siteDir, "Templates", "basic", "css", "style.css"),
+                "body { color: #111; }");
+            File.WriteAllText(Path.Combine(_siteDir, "assets", "logo.txt"), "logo-bytes");
+
+            File.WriteAllText(Path.Combine(_siteDir, "toc.md"), "---\nPublished: false\n---\n- Home");
+            File.WriteAllText(Path.Combine(_siteDir, "comp.md"),
+                "---\nPublished: false\nIsComponent: true\nlayout: components/box.html\nheading: Box Title\n---\nBox body");
+
+            File.WriteAllText(Path.Combine(_siteDir, "index.md"),
+                "---\ntitle: Home\nbox: comp.md\n---\n# Welcome\n{{box}}");
+            File.WriteAllText(Path.Combine(_siteDir, "about.md"),
+                "---\ntitle: About\n---\n# About page");
+            File.WriteAllText(Path.Combine(_siteDir, "rawpage.mdh"),
+                "---\nTemplateName: raw\n---\n<p>Raw content</p>");
+
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "Web.config"), @"<?xml version=""1.0""?>
+<configuration>
+  <appSettings>
+    <add key=""MIIS:posts"" value=""!!FilesFromFolder ./"" />
+  </appSettings>
+</configuration>");
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "index.md"),
+                "---\ntitle: Blog\n---\n{% for p in posts %}- {{p.title}}\n{% endfor %}");
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "post1.md"),
+                "---\ntitle: First Post\ndate: 2024-01-01\n---\nHello 1");
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "post2.md"),
+                "---\ntitle: Second Post\ndate: 2024-02-01\n---\nHello 2");
+        }
+
+        private BuildResult RunBuild(bool clean = false)
+        {
+            var builder = new StaticSiteBuilder();
+            return builder.Build(new BuildOptions
+            {
+                SourceDir = _siteDir,
+                OutputDir = _outDir,
+                Clean = clean
+            });
+        }
+
+        [Fact]
+        public void FullBuild_ThenNoOp_SkipsAllPagesAndAssets()
+        {
+            BuildResult r1 = RunBuild();
+            Assert.True(r1.Success);
+            Assert.Equal(6, r1.RenderedPages.Count); // index, about, rawpage, posts/index, post1, post2
+            Assert.Equal(2, r1.UnpublishedPages.Count); // toc.md, comp.md
+            Assert.Equal(2, r1.AssetsCopied); // Templates/basic/css/style.css, assets/logo.txt
+            Assert.False(File.Exists(Path.Combine(_outDir, "toc.html")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "comp.html")));
+            Assert.True(File.Exists(Path.Combine(_outDir, ".miis-cache.json")));
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Empty(r2.RenderedPages);
+            Assert.Equal(6, r2.SkippedPages.Count);
+            Assert.Equal(0, r2.AssetsCopied);
+            Assert.Equal(2, r2.AssetsSkipped);
+        }
+
+        [Fact]
+        public void EditLeafPage_RebuildsOnlyThatPage()
+        {
+            RunBuild();
+
+            File.WriteAllText(Path.Combine(_siteDir, "about.md"), "---\ntitle: About v2\n---\n# Updated About");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Single(r2.RenderedPages);
+            Assert.Equal("about.md", r2.RenderedPages[0]);
+            Assert.Equal(5, r2.SkippedPages.Count);
+            Assert.Contains("Updated About", File.ReadAllText(Path.Combine(_outDir, "about.html")));
+        }
+
+        [Fact]
+        public void EditTemplateInclude_RebuildsOnlyPagesUsingTemplate_SkipsRawPage()
+        {
+            RunBuild();
+
+            File.WriteAllText(Path.Combine(_siteDir, "Templates", "basic", "includes", "header.html"),
+                "<header>NEW {{SiteTitle}}</header>");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Equal(5, r2.RenderedPages.Count);
+            Assert.DoesNotContain("rawpage.mdh", r2.RenderedPages);
+            Assert.Contains("rawpage.mdh", r2.SkippedPages);
+            Assert.Contains("NEW MiniSite", File.ReadAllText(Path.Combine(_outDir, "index.html")));
+        }
+
+        [Fact]
+        public void EditSharedComponent_RebuildsOnlyReferencingPage()
+        {
+            RunBuild();
+
+            File.WriteAllText(Path.Combine(_siteDir, "comp.md"),
+                "---\nPublished: false\nIsComponent: true\nlayout: components/box.html\nheading: Updated Box\n---\nNew body");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Single(r2.RenderedPages);
+            Assert.Equal("index.md", r2.RenderedPages[0]);
+            Assert.Contains("Updated Box", File.ReadAllText(Path.Combine(_outDir, "index.html")));
+        }
+
+        [Fact]
+        public void AddAndDeletePostInWatchedFolder_RebuildsListingAndCleansUpDeletedOutput()
+        {
+            RunBuild();
+
+            // Add post3.md
+            string post3 = Path.Combine(_siteDir, "posts", "post3.md");
+            File.WriteAllText(post3, "---\ntitle: Third Post\ndate: 2024-03-01\n---\nHello 3");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Equal(2, r2.RenderedPages.Count);
+            Assert.Contains("posts/post3.md", r2.RenderedPages);
+            Assert.Contains("posts/index.md", r2.RenderedPages);
+            Assert.Contains("Third Post", File.ReadAllText(Path.Combine(_outDir, "posts", "index.html")));
+
+            // Delete post3.md
+            File.Delete(post3);
+            BuildResult r3 = RunBuild();
+            Assert.True(r3.Success);
+            Assert.Single(r3.RenderedPages);
+            Assert.Equal("posts/index.md", r3.RenderedPages[0]);
+            Assert.Single(r3.DeletedOutputs);
+            Assert.Equal("posts/post3.html", r3.DeletedOutputs[0]);
+            Assert.False(File.Exists(Path.Combine(_outDir, "posts", "post3.html")));
+            Assert.DoesNotContain("Third Post", File.ReadAllText(Path.Combine(_outDir, "posts", "index.html")));
+        }
+
+        [Fact]
+        public void EditSubfolderWebConfig_RebuildsOnlySubfolderPages()
+        {
+            RunBuild();
+
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "Web.config"), @"<?xml version=""1.0""?>
+<configuration>
+  <appSettings>
+    <add key=""SiteTitle"" value=""Blog Subsite"" />
+    <add key=""MIIS:posts"" value=""!!FilesFromFolder ./"" />
+  </appSettings>
+</configuration>");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Equal(3, r2.RenderedPages.Count);
+            Assert.All(r2.RenderedPages, p => Assert.StartsWith("posts/", p));
+            Assert.Contains("Blog Subsite", File.ReadAllText(Path.Combine(_outDir, "posts", "post1.html")));
+        }
+
+        [Fact]
+        public void CreateOptionalFragmentFile_InvalidatesParentPage()
+        {
+            RunBuild();
+
+            File.WriteAllText(Path.Combine(_siteDir, "about-side.md"), "---\nPublished: false\n---\nSide Fragment!");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Single(r2.RenderedPages);
+            Assert.Equal("about.md", r2.RenderedPages[0]);
+            Assert.Contains("Side Fragment!", File.ReadAllText(Path.Combine(_outDir, "about.html")));
+        }
+
+        [Fact]
+        public void UnpublishingExistingPage_DeletesItsOutput()
+        {
+            RunBuild();
+            Assert.True(File.Exists(Path.Combine(_outDir, "about.html")));
+
+            File.WriteAllText(Path.Combine(_siteDir, "about.md"), "---\nPublished: false\ntitle: About\n---\nHidden");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.False(File.Exists(Path.Combine(_outDir, "about.html")));
+            Assert.Contains("about.html", r2.DeletedOutputs);
+        }
+
+        [Fact]
+        public void CleanFlag_ForcesFullRebuild()
+        {
+            RunBuild();
+
+            BuildResult r2 = RunBuild(clean: true);
+            Assert.True(r2.Success);
+            Assert.Equal(6, r2.RenderedPages.Count);
+            Assert.Empty(r2.SkippedPages);
+        }
+    }
+}
