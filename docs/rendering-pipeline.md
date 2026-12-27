@@ -53,21 +53,13 @@ Entry point: `MIISHandler.ProcessRequest(HttpContext)` maps the requested `.md` 
   - `SpecialDependencies`: custom `CacheDependency` instances (e.g. `FolderTreeCacheDependency` in `MIISFilesEnumeratorFMS`) combined via `AggregateCacheDependency`.
 - Extensions can call `currentFile.DisableCache()` or `currentFile.SetCachingTimeOut(seconds)` (minimum non-zero timeout wins between Front-Matter `CachingTimeOut` and extension calls).
 
-## 4. `System.Web` / `HttpContext` Coupling Points
+## 4. Host Abstraction (`IMIISRuntimeContext`)
 
-When refactoring or maintaining IIS/CLI parity, these are the exact coupling boundaries:
+All host-dependent operations (config lookup, `MapPath`, virtual path rewriting, caching, request metadata, and extension directories) route through `MIISRuntimeContext.Current` (`src/MIISHandler/Runtime/IMIISRuntimeContext.cs`):
 
-| File | `System.Web` / `HttpContext` usage |
-| --- | --- |
-| `MIISHandler.cs` | `IHttpHandler.ProcessRequest(HttpContext)` (IIS entry point). |
-| `Renderer.cs` | `HttpContext.Current.Application` (extension-init lock & template deps), `Server.MapPath`, `HttpRuntime.Cache`, `VirtualPathUtility.ToAbsolute`, `WebHelper.TransformVirtualPaths`. |
-| `MarkdownFile.cs` | `HttpRuntime.Cache`, `CacheDependency`/`AggregateCacheDependency`, `HttpContext.Current.Request.Url.Query`/`QueryString`. |
-| `MDFieldsResolver.cs` | `HttpContext.Current` (`User.Identity`, `Request.Url`, `Request.RawUrl`, `Request.Params`, `Server.MapPath`), `WebHelper.GetIPAddress`. |
-| `FieldValuesHelper.cs` | `WebHelper.GetParamValue` (`WebConfigurationManager.AppSettings`). |
-| `MIISFile.cs` | `WebHelper.GetAbsolutePath`, `CacheDependency` overload. |
-| `Tags/InsertFile.cs` | `HttpContext.Current.Server.MapPath`. |
-| `MIISFilesEnumeratorFMS` | `HttpContext.Current` (`Server.MapPath`, `Request.QueryString`), `HttpRuntime.Cache`, `FolderTreeCacheDependency` (`FileSystemWatcher` + `CacheDependency`). |
-| `MIISLiquidFilters/UrlFilters.cs` | `VirtualPathUtility`, `HttpContext.Current.Request.Url`. |
+- **`HttpMIISRuntimeContext`**: default IIS implementation backed by `HttpContext.Current`, `HttpRuntime.Cache`, `AggregateCacheDependency`, `WebConfigurationManager`, and `VirtualPathUtility`.
+- **`StaticMIISRuntimeContext`**: headless/CLI implementation backed by `WebConfigHierarchy`, physical path mapping, and an in-memory per-build cache.
+- Keep `MIISHandler` and bundled extensions (`MIISFilesEnumeratorFMS`, `MIISLiquidFilters`) calling `MIISRuntimeContext.Current` and `MIISFile.AddFileDependency` / `AddFolderDependency` rather than `HttpContext.Current` directly so IIS and CLI output stay byte-for-byte identical.
 
 ## 5. Extension Contracts
 

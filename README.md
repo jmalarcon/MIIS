@@ -36,6 +36,17 @@ MIIS is a perfect blend between a traditional CMS (such as Wordpress) and a Stat
 - **Customize per folder**: define different look&feel, layout, navigation, fields/properties for specific files or folders [using different `web.config` files](https://blog.elmah.io/web-config-location-element-demystified/).
 - Several documentation site templates included out of the box
 - **Great support for Markdown** and [Markdown extras](Markdown-Features) for the content
+- **CLI Static Site Generator (`miis-cli`)**: pre-render any MIIS site to static HTML files with incremental dependency tracking so only affected pages rebuild
+
+## CLI Static Site Mode
+
+In addition to dynamic on-the-fly rendering on IIS, MIIS includes a CLI static site generator (`src/MIIS.Cli`) that shares the same rendering engine and extensions to produce identical static `.html` output:
+
+```powershell
+miis-cli build --source <siteDir> --output <outDir> [--base-url https://example.com] [--base-path /] [--extensions <dir>] [--clean] [--no-assets] [--verbose]
+```
+
+Subsequent runs use `<outDir>/.miis-cache.json` to rebuild only pages whose source, templates/`$includes`, `*fragments`, components/FPFs, folder listings, or `Web.config` settings changed, and automatically delete outputs for removed or unpublished pages.
 
 ## Documentation
 
