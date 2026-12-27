@@ -57,6 +57,7 @@
     <Reference Include="System.Web.DynamicData" />
     <Reference Include="System.Web.Entity" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Xml" />
     <Reference Include="System.Xml.Linq" />
   </ItemGroup>
   <ItemGroup>
@@ -79,7 +80,9 @@
     <Compile Include="Runtime\HttpMIISRuntimeContext.cs" />
     <Compile Include="Runtime\IMIISRuntimeContext.cs" />
     <Compile Include="Runtime\MIISRuntimeContext.cs" />
+    <Compile Include="Runtime\StaticMIISRuntimeContext.cs" />
     <Compile Include="Runtime\VirtualPathHelper.cs" />
+    <Compile Include="Runtime\WebConfigHierarchy.cs" />
     <Compile Include="Tags\InsertFile.cs" />
   </ItemGroup>
   <ItemGroup>
