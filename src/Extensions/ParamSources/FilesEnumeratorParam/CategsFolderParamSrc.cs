@@ -95,6 +95,7 @@ namespace MIISHandler.FMSources
             }
             else
             {
+                // Still record the folder dependency on cache hits so incremental static builds track this page's dependency.
                 FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, null, topOnly, includeDefFiles);
             }
 

@@ -1,14 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Xml.Linq;
 
 namespace MIISHandler.Runtime
 {
     /// <summary>
-    /// Reads ASP.NET Web.config &lt;appSettings&gt; hierarchically from the site root down to a target file's folder,
-    /// supporting &lt;add&gt;, &lt;remove&gt;, &lt;clear&gt;, and &lt;location path="..."&gt; overrides.
+    /// Reads ASP.NET <c>Web.config</c> <c>&lt;appSettings&gt;</c> hierarchically from the site root down to a target file's folder,
+    /// mirroring IIS configuration inheritance including <c>&lt;add&gt;</c>, <c>&lt;remove&gt;</c>, <c>&lt;clear&gt;</c>,
+    /// and <c>&lt;location path="..."&gt;</c> overrides.
     /// </summary>
     public sealed class WebConfigHierarchy
     {
@@ -16,6 +16,10 @@ namespace MIISHandler.Runtime
         private readonly Dictionary<string, ParsedWebConfig> _parsedConfigs =
             new Dictionary<string, ParsedWebConfig>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Initializes a hierarchical <c>Web.config</c> reader rooted at <paramref name="siteRoot"/>.
+        /// </summary>
+        /// <param name="siteRoot">Physical root directory of the MIIS site.</param>
         public WebConfigHierarchy(string siteRoot)
         {
             if (string.IsNullOrWhiteSpace(siteRoot))
@@ -25,8 +29,8 @@ namespace MIISHandler.Runtime
         }
 
         /// <summary>
-        /// Gets the effective appSettings value for the given key in the context of currentFilePath,
-        /// or defaultValue if missing/empty.
+        /// Gets the effective <c>appSettings</c> value for <paramref name="key"/> in the context of
+        /// <paramref name="currentFilePath"/>, or <paramref name="defaultValue"/> if missing or empty.
         /// </summary>
         public string GetValue(string key, string currentFilePath = null, string defaultValue = "")
         {
@@ -41,7 +45,8 @@ namespace MIISHandler.Runtime
         }
 
         /// <summary>
-        /// Returns all existing Web.config file paths in the ancestor chain from site root to currentFilePath's directory.
+        /// Returns all existing <c>Web.config</c> physical paths in the ancestor chain from site root
+        /// down to <paramref name="currentFilePath"/>'s directory.
         /// </summary>
         public List<string> GetAncestorConfigFiles(string currentFilePath)
         {
@@ -56,7 +61,8 @@ namespace MIISHandler.Runtime
         }
 
         /// <summary>
-        /// Computes the merged appSettings dictionary from site root down to currentFilePath.
+        /// Computes the merged <c>appSettings</c> dictionary from site root down to <paramref name="currentFilePath"/>,
+        /// applying each directory's top-level <c>&lt;appSettings&gt;</c> followed by any matching <c>&lt;location&gt;</c> sections.
         /// </summary>
         public Dictionary<string, string> GetEffectiveSettings(string currentFilePath)
         {
@@ -70,8 +76,10 @@ namespace MIISHandler.Runtime
                     continue;
 
                 ParsedWebConfig parsed = GetOrParse(configPath);
+                // Top-level <appSettings> applies to this directory and all descendants first.
                 ApplyOperations(merged, parsed.RootOperations);
 
+                // <location path="..."> sections refine settings for matching subpaths within this directory.
                 if (parsed.LocationSections.Count > 0 && normalizedFile != null)
                 {
                     string relFromDir = GetRelativePath(dir, normalizedFile);
@@ -89,6 +97,7 @@ namespace MIISHandler.Runtime
             return merged;
         }
 
+        /// <summary>Returns directories ordered from site root down to the directory containing <paramref name="currentFilePath"/>.</summary>
         private IEnumerable<string> GetDirectoryChain(string currentFilePath)
         {
             var chain = new List<string>();
@@ -101,6 +110,7 @@ namespace MIISHandler.Runtime
                 targetDir = targetDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             }
 
+            // If target lies outside the site root, fall back to root Web.config only.
             if (!IsSameOrUnder(targetDir, _siteRoot))
             {
                 chain.Add(_siteRoot);
@@ -122,6 +132,7 @@ namespace MIISHandler.Runtime
             return chain;
         }
 
+        /// <summary>Loads and caches the parsed <c>appSettings</c> operations for a single <c>Web.config</c> file.</summary>
         private ParsedWebConfig GetOrParse(string configPath)
         {
             string fullPath = Path.GetFullPath(configPath);
@@ -154,13 +165,14 @@ namespace MIISHandler.Runtime
             }
             catch
             {
-                // Ignore malformed Web.config sections rather than crashing discovery
+                // Tolerate malformed/non-MIIS Web.config files rather than aborting site discovery.
             }
 
             _parsedConfigs[fullPath] = parsed;
             return parsed;
         }
 
+        /// <summary>Preserves declaration order of <c>&lt;clear&gt;</c>, <c>&lt;remove&gt;</c>, and <c>&lt;add&gt;</c> elements.</summary>
         private static void ParseAppSettings(XElement appSettingsElement, List<SettingOp> ops)
         {
             foreach (XElement child in appSettingsElement.Elements())
@@ -186,6 +198,7 @@ namespace MIISHandler.Runtime
             }
         }
 
+        /// <summary>Replays parsed <c>appSettings</c> operations onto <paramref name="target"/> in order.</summary>
         private static void ApplyOperations(Dictionary<string, string> target, List<SettingOp> ops)
         {
             foreach (SettingOp op in ops)
@@ -237,6 +250,7 @@ namespace MIISHandler.Runtime
             return locPath.Trim().Replace('\\', '/').Trim('/');
         }
 
+        /// <summary>Matches either an exact file/folder path or any descendant under the <c>&lt;location&gt;</c> prefix.</summary>
         private static bool LocationMatches(string normalizedLocPath, string relFromDir)
         {
             if (string.IsNullOrEmpty(normalizedLocPath))

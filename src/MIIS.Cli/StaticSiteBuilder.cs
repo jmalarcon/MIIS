@@ -13,13 +13,21 @@ using MIISHandler.Runtime;
 namespace MIIS.Cli
 {
     /// <summary>
-    /// Orchestrates full and incremental static site generation using the shared MIISHandler rendering pipeline
-    /// and a persistent dependency manifest (.miis-cache.json).
+    /// Orchestrates full and incremental static site generation using the shared <c>MIISHandler</c> rendering pipeline
+    /// and a persistent dependency manifest (<c>.miis-cache.json</c>).
     /// </summary>
     public sealed class StaticSiteBuilder
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
+        /// <summary>
+        /// Executes a static site build (incremental by default, or full when <see cref="BuildOptions.Clean"/> is set
+        /// or global inputs changed), writes generated outputs, cleans up stale outputs, copies static assets,
+        /// and persists the updated build manifest on success.
+        /// </summary>
+        /// <param name="options">Build configuration (source, output, base URL/path, cache, verbosity).</param>
+        /// <param name="log">Optional writer for verbose progress and error messages.</param>
+        /// <returns>A <see cref="BuildResult"/> summarizing rendered, skipped, unpublished, deleted, and asset counts.</returns>
         public BuildResult Build(BuildOptions options, TextWriter log = null)
         {
             if (options == null)
@@ -126,7 +134,7 @@ namespace MIIS.Cli
 
                         if (!published || isComponent)
                         {
-                            // If this page previously emitted an output file, remove the stale output
+                            // Remove any previously emitted output if this page became unpublished or a component.
                             if (prevEntry != null && !string.IsNullOrEmpty(prevEntry.OutputRelativePath))
                                 DeleteOutputFile(outputRoot, prevEntry.OutputRelativePath, result, options.Verbose, log);
 
@@ -150,7 +158,7 @@ namespace MIIS.Cli
                         File.WriteAllText(outFull, html, Utf8NoBom);
                         string outputHash = FileHasher.HashString(html);
 
-                        // If output path changed (e.g. MIME change), clean up previous output
+                        // Delete the previous output file if the page's MIME type (and thus extension) changed.
                         if (prevEntry != null
                             && !string.IsNullOrEmpty(prevEntry.OutputRelativePath)
                             && !string.Equals(prevEntry.OutputRelativePath, outRel, StringComparison.OrdinalIgnoreCase))
@@ -174,7 +182,7 @@ namespace MIIS.Cli
                     }
                 }
 
-                // Clean up outputs for deleted source pages
+                // Clean up outputs whose source pages were deleted since the previous build.
                 foreach (var kvp in prevEntries)
                 {
                     if (!currentSourceSet.Contains(kvp.Key) && !string.IsNullOrEmpty(kvp.Value.OutputRelativePath))
@@ -188,6 +196,7 @@ namespace MIIS.Cli
                     CopyStaticAssets(sourceRoot, outputRoot, templatesPhysicalRoot, options, result, log);
                 }
 
+                // Only persist the manifest when all pages succeeded so failed pages are retried on the next run.
                 if (result.Success)
                 {
                     newManifest.Save(cachePath);
@@ -199,6 +208,11 @@ namespace MIIS.Cli
             return result;
         }
 
+        /// <summary>
+        /// Evaluates all invalidation criteria for a cached page entry: explicit <c>DisableCache()</c>,
+        /// source hash, scheduled publish date, output integrity, file dependencies, probed missing paths,
+        /// and watched folder fingerprints.
+        /// </summary>
         private static bool IsPageUpToDate(
             PageManifestEntry entry,
             string pagePath,
@@ -277,6 +291,7 @@ namespace MIIS.Cli
                 }
             }
 
+            // Re-render if any previously absent optional file (*fragment or subfolder Web.config) now exists.
             if (entry.ProbedFileDependencies != null)
             {
                 foreach (string probed in entry.ProbedFileDependencies)
@@ -321,6 +336,10 @@ namespace MIIS.Cli
             return true;
         }
 
+        /// <summary>
+        /// Builds the <see cref="PageManifestEntry"/> snapshot from all file, probed-file, folder,
+        /// and ancestor <c>Web.config</c> dependencies recorded while rendering <paramref name="md"/>.
+        /// </summary>
         private static PageManifestEntry BuildPageManifestEntry(
             string relSource,
             string sourceHash,
@@ -355,6 +374,7 @@ namespace MIIS.Cli
             {
                 if (string.IsNullOrWhiteSpace(dep)) continue;
                 string full = Path.GetFullPath(dep);
+                // The page's own source hash is tracked separately in SourceHash.
                 if (string.Equals(full, Path.GetFullPath(pagePath), StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (File.Exists(full))
@@ -367,7 +387,8 @@ namespace MIIS.Cli
                     probedPaths.Add(Path.GetFullPath(probed));
             }
 
-            // Record every ancestor Web.config (existing as file dep, missing as probed dep)
+            // Record every ancestor Web.config: existing ones as file deps, missing ones as probed deps
+            // so creating a new subfolder Web.config later invalidates pages in that subtree.
             CollectAncestorWebConfigs(sourceRoot, pagePath, fileDepPaths, probedPaths);
 
             foreach (string depPath in fileDepPaths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
@@ -400,6 +421,7 @@ namespace MIIS.Cli
             return entry;
         }
 
+        /// <summary>Walks from <paramref name="pagePath"/>'s directory up to <paramref name="sourceRoot"/> classifying each ancestor <c>Web.config</c> as existing or probed.</summary>
         private static void CollectAncestorWebConfigs(
             string sourceRoot,
             string pagePath,
@@ -425,6 +447,10 @@ namespace MIIS.Cli
             }
         }
 
+        /// <summary>
+        /// Hashes global build parameters (<c>baseUrl</c>, <c>basePath</c>, DotLiquid conventions, and all extension DLLs)
+        /// so any global configuration or extension binary change triggers a full rebuild.
+        /// </summary>
         private static string ComputeGlobalFingerprint(
             StaticMIISRuntimeContext runtime,
             FileHasher hasher)
@@ -452,13 +478,14 @@ namespace MIIS.Cli
                 }
                 catch
                 {
-                    // Skip locked/unreadable DLLs
+                    // Skip locked or unreadable DLLs.
                 }
             }
 
             return FileHasher.HashString(sb.ToString());
         }
 
+        /// <summary>Deletes a stale generated output file and prunes any empty parent directories up to <paramref name="outputRoot"/>.</summary>
         private static void DeleteOutputFile(
             string outputRoot,
             string outputRelativePath,
@@ -474,7 +501,6 @@ namespace MIIS.Cli
                 if (verbose)
                     log?.WriteLine($"[delete] {outputRelativePath}");
 
-                // Clean up empty directories up to outputRoot
                 string rootFull = Path.GetFullPath(outputRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 string dir = Path.GetDirectoryName(fullOut)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 while (!string.IsNullOrEmpty(dir)
@@ -488,6 +514,7 @@ namespace MIIS.Cli
             }
         }
 
+        /// <summary>Explicitly registers bundled MIIS extensions so they work even when a site has no <c>bin/</c> folder.</summary>
         private static void RegisterBundledExtensions()
         {
             Renderer.RegisterExtensionsFromAssembly(typeof(FilesFromFolderParamSrc).Assembly);
@@ -498,6 +525,7 @@ namespace MIIS.Cli
                 Renderer.RegisterExtensionsFromAssembly(ytAsm);
         }
 
+        /// <summary>Copies static assets incrementally, skipping files whose destination already matches size and UTC timestamp.</summary>
         private static void CopyStaticAssets(
             string sourceRoot,
             string outputRoot,

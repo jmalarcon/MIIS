@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using MIISHandler;
 
 namespace MIIS.Cli
 {
     /// <summary>
-    /// Discovers renderable MIIS pages (.md/.mdh) and static assets within a site directory,
-    /// respecting MIIS conventions (TemplatesBasePath, "_" prefix exclusions, project/config exclusions).
+    /// Discovers renderable MIIS pages (<c>.md</c>/<c>.mdh</c>) and static assets within a site directory,
+    /// respecting MIIS conventions (<c>TemplatesBasePath</c>, <c>_</c>-prefixed exclusions, and ASP.NET project/config exclusions).
     /// </summary>
     public static class SiteDiscoverer
     {
@@ -27,6 +26,10 @@ namespace MIIS.Cli
             ".html", ".htm"
         };
 
+        /// <summary>
+        /// Recursively discovers all candidate <c>.md</c> and <c>.mdh</c> source pages under <paramref name="siteRoot"/>,
+        /// skipping <paramref name="templatesPhysicalRoot"/>, ignored build/VCS folders, and <c>_</c>-prefixed files/folders.
+        /// </summary>
         public static List<string> DiscoverSourcePages(string siteRoot, string templatesPhysicalRoot)
         {
             string fullRoot = Path.GetFullPath(siteRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -38,6 +41,10 @@ namespace MIIS.Cli
             return pages;
         }
 
+        /// <summary>
+        /// Recursively discovers static asset files (CSS, JS, images, fonts, etc.) to copy to the output directory,
+        /// excluding MIIS source pages, ASP.NET build/config files, and <c>.html</c>/<c>.htm</c> layout files inside <paramref name="templatesPhysicalRoot"/>.
+        /// </summary>
         public static List<string> DiscoverStaticAssets(string siteRoot, string templatesPhysicalRoot)
         {
             string fullRoot = Path.GetFullPath(siteRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -49,6 +56,10 @@ namespace MIIS.Cli
             return assets;
         }
 
+        /// <summary>
+        /// Computes the output-relative file path for a rendered page, mapping its Front-Matter <paramref name="mimeType"/>
+        /// to the corresponding extension (<c>.html</c>, <c>.xml</c>, <c>.json</c>, or <c>.txt</c>).
+        /// </summary>
         public static string GetOutputRelativePath(string siteRoot, string sourceFilePath, string mimeType = "text/html")
         {
             string rel = GetSiteRelativePath(siteRoot, sourceFilePath);
@@ -58,6 +69,7 @@ namespace MIIS.Cli
             return string.IsNullOrEmpty(dir) ? nameNoExt + ext : Path.Combine(dir, nameNoExt + ext);
         }
 
+        /// <summary>Returns the path of <paramref name="fullPath"/> relative to <paramref name="siteRoot"/>.</summary>
         public static string GetSiteRelativePath(string siteRoot, string fullPath)
         {
             string rootWithSep = Path.GetFullPath(siteRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
@@ -109,6 +121,7 @@ namespace MIIS.Cli
                 if (IgnoredAssetExtensions.Contains(ext))
                     continue;
 
+                // Layout and $include HTML files inside Templates/ are consumed at build time and should not be published as raw assets.
                 if (isTemplatesNow && TemplateLayoutExtensions.Contains(ext))
                     continue;
 
@@ -121,7 +134,7 @@ namespace MIIS.Cli
                 if (string.IsNullOrEmpty(dirName) || IgnoredDirNames.Contains(dirName))
                     continue;
 
-                // Inside Templates, keep asset folders like _common_fonts; outside Templates, skip "_" folders like _data
+                // Inside Templates, keep "_" asset folders (e.g. _common_fonts); outside Templates, skip "_" data folders (e.g. _data).
                 if (!isTemplatesNow && dirName.StartsWith("_", StringComparison.Ordinal))
                     continue;
 
@@ -129,6 +142,7 @@ namespace MIIS.Cli
             }
         }
 
+        /// <summary>Maps a Front-Matter MIME type to the emitted static file extension.</summary>
         private static string MapMimeToExtension(string mimeType)
         {
             if (string.IsNullOrWhiteSpace(mimeType))

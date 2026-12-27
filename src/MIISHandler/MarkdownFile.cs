@@ -455,6 +455,10 @@ namespace MIISHandler
         /// </summary>
         public bool IsCacheDisabled => _isExplicitlyNonCacheable;
 
+        /// <summary>
+        /// Explicitly marks this file as non-cacheable (called by <see cref="MIISFile.DisableCache"/> or dynamic request params),
+        /// distinct from <c>MIIS:Caching=false</c> in <c>Web.config</c> so incremental CLI builds only re-render truly dynamic pages.
+        /// </summary>
         internal void MarkNonCacheable()
         {
             _isExplicitlyNonCacheable = true;
@@ -643,6 +647,9 @@ namespace MIISHandler
             });
         }
 
+        /// <summary>
+        /// Registers a watched folder scope (top folder only or recursive) on this page for incremental static builds.
+        /// </summary>
         internal void AddFolderDependency(string folderPath, bool topOnly, bool includeDefaultFiles = false)
         {
             if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
@@ -653,6 +660,10 @@ namespace MIISHandler
                 _folderDependencies.Add(dep);
         }
 
+        /// <summary>
+        /// Records a candidate file path that did not exist during rendering (e.g. an optional <c>*fragment</c>)
+        /// so incremental builds detect if that file is later created.
+        /// </summary>
         internal void AddProbedFileDependency(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath))
@@ -663,6 +674,10 @@ namespace MIISHandler
                 _probedFileDependencies.Add(fullPath);
         }
 
+        /// <summary>
+        /// Propagates all file, folder, probed-file, and non-cacheable flags from a sub-rendered file
+        /// (FPF, component, fragment, or <c>insertfile</c>) into this parent file.
+        /// </summary>
         internal void MergeDependenciesFrom(MarkdownFile source)
         {
             if (source == null || ReferenceEquals(this, source))

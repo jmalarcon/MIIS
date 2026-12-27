@@ -97,6 +97,7 @@ namespace MIISHandler
             }
         }
 
+        /// <summary>Applies DotLiquid process-wide naming and date-formatting conventions from config or explicit overrides.</summary>
         private static void ConfigureDotLiquidInternal(IMIISRuntimeContext runtime, string namingOverride = null, string dateFormatOverride = null)
         {
             string naming = namingOverride ?? FieldValuesHelper.GetFieldValue("naming", null, "ruby");
@@ -542,7 +543,10 @@ namespace MIISHandler
             });
         }
 
-        //Loads all of the Tags, Fields and custom FM sources from the assemblies in the given directories
+        /// <summary>
+        /// Scans the specified directories for custom MIIS Tags, Filters, and FMSources assemblies,
+        /// deduplicating both scanned directories and loaded assemblies across repeated calls.
+        /// </summary>
         private static void RegisterCustomExtensionsFromDirectories(string[] directories)
         {
             //Always ensure built-in extensions in MIISHandler itself (e.g. InsertFile) are registered

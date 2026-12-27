@@ -5,22 +5,33 @@ using Xunit;
 
 namespace MIIS.Tests
 {
+    /// <summary>
+    /// Unit tests for <see cref="WebConfigHierarchy"/> configuration precedence and
+    /// <see cref="StaticMIISRuntimeContext"/> path and URL mapping.
+    /// </summary>
     public sealed class WebConfigHierarchyTests : IDisposable
     {
         private readonly string _tempRoot;
 
+        /// <summary>Creates an isolated temporary directory for synthetic <c>Web.config</c> fixtures.</summary>
         public WebConfigHierarchyTests()
         {
             _tempRoot = Path.Combine(Path.GetTempPath(), "miis-cfg-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_tempRoot);
         }
 
+        /// <summary>Removes the temporary fixture directory after each test.</summary>
         public void Dispose()
         {
             if (Directory.Exists(_tempRoot))
                 Directory.Delete(_tempRoot, true);
         }
 
+        /// <summary>
+        /// Verifies hierarchical <c>Web.config</c> inheritance: root <c>&lt;appSettings&gt;</c>,
+        /// <c>&lt;location path="..."&gt;</c> file overrides, subfolder <c>&lt;add&gt;</c>/<c>&lt;remove&gt;</c>,
+        /// <c>&lt;clear /&gt;</c>, and ancestor config file discovery.
+        /// </summary>
         [Fact]
         public void HierarchicalWebConfig_OverridesRemoveClearAndLocation()
         {
@@ -87,6 +98,10 @@ namespace MIIS.Tests
             Assert.Equal(2, ancestors.Count);
         }
 
+        /// <summary>
+        /// Verifies <see cref="StaticMIISRuntimeContext"/> normalization of <c>BaseUrl</c>, <c>BasePath</c>,
+        /// <c>MapPath</c> (<c>~/</c>, <c>/</c>, <c>./</c>, <c>../</c>), <c>ToAbsoluteUrl</c>, and <c>TransformVirtualPaths</c>.
+        /// </summary>
         [Fact]
         public void StaticRuntimeContext_MapsVirtualAndRelativePathsCorrectly()
         {

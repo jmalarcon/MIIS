@@ -4,10 +4,13 @@ using System.Collections.Generic;
 namespace MIISHandler.Runtime
 {
     /// <summary>
-    /// Host-independent virtual path helpers that work identically with or without HttpRuntime.
+    /// Host-independent virtual path helpers that work identically with or without <c>HttpRuntime</c>.
+    /// Needed because <c>System.Web.VirtualPathUtility.ToAbsolute</c> throws when
+    /// <c>HttpRuntime.AppDomainAppVirtualPath</c> is <c>null</c> in CLI/headless mode.
     /// </summary>
     public static class VirtualPathHelper
     {
+        /// <summary>Ensures <paramref name="virtualPath"/> ends with a forward slash (<c>/</c>).</summary>
         public static string AppendTrailingSlash(string virtualPath)
         {
             if (string.IsNullOrEmpty(virtualPath))
@@ -16,6 +19,7 @@ namespace MIISHandler.Runtime
             return virtualPath.EndsWith("/", StringComparison.Ordinal) ? virtualPath : virtualPath + "/";
         }
 
+        /// <summary>Removes a trailing forward slash from <paramref name="virtualPath"/>.</summary>
         public static string RemoveTrailingSlash(string virtualPath)
         {
             if (string.IsNullOrEmpty(virtualPath))
@@ -29,6 +33,10 @@ namespace MIISHandler.Runtime
                 : virtualPath;
         }
 
+        /// <summary>
+        /// Returns the directory portion of <paramref name="virtualPath"/> including its trailing slash,
+        /// or <c>/</c> if no slash is present.
+        /// </summary>
         public static string GetDirectory(string virtualPath)
         {
             if (string.IsNullOrEmpty(virtualPath))
@@ -43,8 +51,8 @@ namespace MIISHandler.Runtime
         }
 
         /// <summary>
-        /// Combines a base virtual directory (e.g. "/posts/" or "~/Templates/readthedocs/")
-        /// with a relative or rooted path and resolves "." / ".." segments.
+        /// Combines a base virtual directory (e.g. <c>/posts/</c> or <c>~/Templates/readthedocs/</c>)
+        /// with a relative or rooted path and resolves <c>.</c> and <c>..</c> segments.
         /// </summary>
         public static string Combine(string baseDirectory, string relativePath)
         {
@@ -80,6 +88,7 @@ namespace MIISHandler.Runtime
             return NormalizeSegments(prefix, baseBody + rel);
         }
 
+        /// <summary>Resolves <c>.</c> and <c>..</c> path segments while preserving the root prefix and trailing slash.</summary>
         private static string NormalizeSegments(string prefix, string pathBody)
         {
             bool trailingSlash = pathBody.EndsWith("/", StringComparison.Ordinal);
@@ -92,6 +101,7 @@ namespace MIISHandler.Runtime
                     continue;
                 if (part == "..")
                 {
+                    // Clamp at site root rather than throwing on excess ".." segments.
                     if (stack.Count > 0)
                         stack.Pop();
                     continue;

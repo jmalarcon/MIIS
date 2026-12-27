@@ -1,17 +1,22 @@
 using System;
 using System.IO;
-using System.Linq;
 using MIIS.Cli;
 using Xunit;
 
 namespace MIIS.Tests
 {
+    /// <summary>
+    /// Integration tests for <see cref="StaticSiteBuilder"/> incremental builds, dependency invalidation
+    /// (templates, includes, components, folder listings, subfolder <c>Web.config</c>, probed <c>*fragments</c>),
+    /// MIME-based output extensions, and stale output cleanup.
+    /// </summary>
     public sealed class IncrementalBuildTests : IDisposable
     {
         private readonly string _workDir;
         private readonly string _siteDir;
         private readonly string _outDir;
 
+        /// <summary>Creates an isolated temporary MIIS mini-site fixture before each test.</summary>
         public IncrementalBuildTests()
         {
             _workDir = Path.Combine(Path.GetTempPath(), "miis-inc-test-" + Guid.NewGuid().ToString("N"));
@@ -20,12 +25,14 @@ namespace MIIS.Tests
             CreateMiniSite();
         }
 
+        /// <summary>Cleans up the temporary mini-site and build output directories.</summary>
         public void Dispose()
         {
             if (Directory.Exists(_workDir))
                 Directory.Delete(_workDir, true);
         }
 
+        /// <summary>Populates a minimal MIIS site exercising layouts, includes, components, fragments, FPFs, raw pages, assets, and folder listings.</summary>
         private void CreateMiniSite()
         {
             Directory.CreateDirectory(Path.Combine(_siteDir, "Templates", "basic", "includes"));
@@ -80,6 +87,7 @@ namespace MIIS.Tests
                 "---\ntitle: Second Post\ndate: 2024-02-01\n---\nHello 2");
         }
 
+        /// <summary>Runs <see cref="StaticSiteBuilder.Build"/> against the temporary mini-site.</summary>
         private BuildResult RunBuild(bool clean = false)
         {
             var builder = new StaticSiteBuilder();
@@ -91,6 +99,7 @@ namespace MIIS.Tests
             });
         }
 
+        /// <summary>Verifies an initial full build writes expected outputs and a subsequent unchanged run skips all pages and assets.</summary>
         [Fact]
         public void FullBuild_ThenNoOp_SkipsAllPagesAndAssets()
         {
@@ -111,6 +120,7 @@ namespace MIIS.Tests
             Assert.Equal(2, r2.AssetsSkipped);
         }
 
+        /// <summary>Verifies editing a single leaf page rebuilds only that page and skips all others.</summary>
         [Fact]
         public void EditLeafPage_RebuildsOnlyThatPage()
         {
@@ -126,6 +136,7 @@ namespace MIIS.Tests
             Assert.Contains("Updated About", File.ReadAllText(Path.Combine(_outDir, "about.html")));
         }
 
+        /// <summary>Verifies editing a template <c>$include</c> rebuilds every page using that template while skipping <c>TemplateName: raw</c> pages.</summary>
         [Fact]
         public void EditTemplateInclude_RebuildsOnlyPagesUsingTemplate_SkipsRawPage()
         {
@@ -142,6 +153,7 @@ namespace MIIS.Tests
             Assert.Contains("NEW MiniSite", File.ReadAllText(Path.Combine(_outDir, "index.html")));
         }
 
+        /// <summary>Verifies editing an <c>IsComponent: true</c> file rebuilds only pages that embed it.</summary>
         [Fact]
         public void EditSharedComponent_RebuildsOnlyReferencingPage()
         {
@@ -157,6 +169,7 @@ namespace MIIS.Tests
             Assert.Contains("Updated Box", File.ReadAllText(Path.Combine(_outDir, "index.html")));
         }
 
+        /// <summary>Verifies adding and deleting a post invalidates the folder-listing index page and deletes the removed post's output.</summary>
         [Fact]
         public void AddAndDeletePostInWatchedFolder_RebuildsListingAndCleansUpDeletedOutput()
         {
@@ -185,6 +198,7 @@ namespace MIIS.Tests
             Assert.DoesNotContain("Third Post", File.ReadAllText(Path.Combine(_outDir, "posts", "index.html")));
         }
 
+        /// <summary>Verifies editing a subfolder <c>Web.config</c> invalidates only pages under that subfolder.</summary>
         [Fact]
         public void EditSubfolderWebConfig_RebuildsOnlySubfolderPages()
         {
@@ -205,6 +219,7 @@ namespace MIIS.Tests
             Assert.Contains("Blog Subsite", File.ReadAllText(Path.Combine(_outDir, "posts", "post1.html")));
         }
 
+        /// <summary>Verifies creating a previously missing optional <c>*fragment</c> file invalidates its parent page via probed dependencies.</summary>
         [Fact]
         public void CreateOptionalFragmentFile_InvalidatesParentPage()
         {
@@ -219,6 +234,7 @@ namespace MIIS.Tests
             Assert.Contains("Side Fragment!", File.ReadAllText(Path.Combine(_outDir, "about.html")));
         }
 
+        /// <summary>Verifies flipping a previously published page to <c>Published: false</c> deletes its stale output file.</summary>
         [Fact]
         public void UnpublishingExistingPage_DeletesItsOutput()
         {
@@ -233,6 +249,7 @@ namespace MIIS.Tests
             Assert.Contains("about.html", r2.DeletedOutputs);
         }
 
+        /// <summary>Verifies <see cref="BuildOptions.Clean"/> bypasses the manifest and re-renders every published page.</summary>
         [Fact]
         public void CleanFlag_ForcesFullRebuild()
         {
@@ -244,6 +261,7 @@ namespace MIIS.Tests
             Assert.Empty(r2.SkippedPages);
         }
 
+        /// <summary>Verifies non-HTML Front-Matter <c>MIME</c> values emit mapped extensions (e.g. <c>.xml</c>) and delete stale outputs when <c>MIME</c> changes.</summary>
         [Fact]
         public void NonHtmlMimeType_EmitsMappedExtension_AndCleansUpOnMimeChange()
         {

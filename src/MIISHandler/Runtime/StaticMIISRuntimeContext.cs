@@ -10,8 +10,8 @@ namespace MIISHandler.Runtime
 {
     /// <summary>
     /// Headless / CLI static-site-generation runtime context.
-    /// Provides hierarchical Web.config resolution, virtual/relative path mapping, and per-build in-memory caching
-    /// without requiring IIS, HttpContext, or FileSystemWatcher.
+    /// Provides hierarchical <c>Web.config</c> resolution, virtual/relative path mapping, and per-build in-memory caching
+    /// without requiring IIS, <c>HttpContext</c>, or <c>FileSystemWatcher</c>.
     /// </summary>
     public sealed class StaticMIISRuntimeContext : IMIISRuntimeContext
     {
@@ -23,6 +23,7 @@ namespace MIISHandler.Runtime
         private readonly string[] _extensionDirectories;
         private readonly WebConfigHierarchy _configHierarchy;
 
+        // Per-build in-memory caches avoid re-reading templates, front-matter, and folder listings across pages.
         private readonly Dictionary<string, object> _cache =
             new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _templateDependencies =
@@ -34,6 +35,13 @@ namespace MIISHandler.Runtime
         private string _queryStringRaw = string.Empty;
         private NameValueCollection _queryString = new NameValueCollection();
 
+        /// <summary>
+        /// Initializes a static runtime context for a MIIS site directory.
+        /// </summary>
+        /// <param name="siteRoot">Physical root directory of the MIIS site.</param>
+        /// <param name="baseUrl">Absolute base URL (scheme + host, default <c>http://localhost</c>) for <c>{{baseurl}}</c> and <c>{{domain}}</c>.</param>
+        /// <param name="basePath">Virtual root path (default <c>/</c>) substituted for <c>~/</c> links.</param>
+        /// <param name="extensionDirectories">Optional additional directories to scan for custom extension DLLs (site <c>bin/</c> is added automatically if present).</param>
         public StaticMIISRuntimeContext(
             string siteRoot,
             string baseUrl = "http://localhost",
@@ -44,6 +52,7 @@ namespace MIISHandler.Runtime
                 throw new ArgumentException("Site root cannot be null or empty.", nameof(siteRoot));
 
             _siteRoot = Path.GetFullPath(siteRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            // Keep trailing separator to match HttpRequest.PhysicalApplicationPath semantics.
             _physicalAppPath = _siteRoot + Path.DirectorySeparatorChar;
             _configHierarchy = new WebConfigHierarchy(_siteRoot);
 
@@ -78,27 +87,45 @@ namespace MIISHandler.Runtime
             _extensionDirectories = extDirs.ToArray();
         }
 
+        /// <summary>Gets the hierarchical <c>Web.config</c> reader used by this static context.</summary>
         public WebConfigHierarchy ConfigHierarchy => _configHierarchy;
 
+        /// <inheritdoc />
         public bool IsStaticMode => true;
+        /// <inheritdoc />
         public string PhysicalApplicationPath => _physicalAppPath;
+        /// <inheritdoc />
         public string BaseUrl => _baseUrl;
+        /// <inheritdoc />
         public string Domain => _domain;
+        /// <inheritdoc />
         public string BasePath => _basePath;
 
+        /// <inheritdoc />
         public string CurrentRequestRawUrl => _currentRawUrl;
+        /// <inheritdoc />
         public string CurrentRequestLocalPath => _currentLocalPath;
+        /// <inheritdoc />
         public string QueryStringRaw => _queryStringRaw;
+        /// <inheritdoc />
         public NameValueCollection QueryString => _queryString;
 
+        /// <inheritdoc />
         public bool IsAuthenticated => false;
+        /// <inheritdoc />
         public string AuthType => string.Empty;
+        /// <inheritdoc />
         public string UserName => string.Empty;
+        /// <inheritdoc />
         public string ClientIp => string.Empty;
 
         /// <summary>
-        /// Sets the active page context before rendering a MarkdownFile in static mode.
+        /// Sets the active page context before rendering a <see cref="MarkdownFile"/> in static mode,
+        /// updating <see cref="CurrentRequestRawUrl"/>, <see cref="CurrentRequestLocalPath"/>, and <see cref="QueryString"/>.
         /// </summary>
+        /// <param name="pageFilePath">Physical path of the page being rendered.</param>
+        /// <param name="rawUrl">Optional explicit request URL; when omitted, derived from <paramref name="pageFilePath"/> with <c>index</c>/<c>default</c> normalized to directory URLs.</param>
+        /// <param name="queryString">Optional query string parameters for the render.</param>
         public void SetCurrentPage(string pageFilePath, string rawUrl = null, NameValueCollection queryString = null)
         {
             _currentPageFilePath = string.IsNullOrWhiteSpace(pageFilePath) ? null : Path.GetFullPath(pageFilePath);
@@ -122,7 +149,7 @@ namespace MIISHandler.Runtime
             else if (_currentPageFilePath != null)
             {
                 string absPath = GetAbsolutePath(_currentPageFilePath);
-                // Match IIS default document URLs for index/default files when no explicit rawUrl is given
+                // Match IIS default-document URLs (e.g. /posts/index.md -> /posts/) for parity with MIISFile.URL.
                 _currentLocalPath = Regex.Replace(absPath, @"^(.*\/)(index|default)(\.[^\/]+)$", "$1", RegexOptions.IgnoreCase);
                 _queryStringRaw = BuildQueryStringRaw(_queryString);
                 _currentRawUrl = _currentLocalPath + _queryStringRaw;
@@ -135,16 +162,19 @@ namespace MIISHandler.Runtime
             }
         }
 
+        /// <inheritdoc />
         public string GetRequestParam(string name)
         {
             return _queryString?[name];
         }
 
+        /// <inheritdoc />
         public string GetConfigValue(string key, string currentFilePath = null, string defaultValue = "")
         {
             return _configHierarchy.GetValue(key, currentFilePath ?? _currentPageFilePath, defaultValue);
         }
 
+        /// <inheritdoc />
         public string MapPath(string virtualOrRelativePath, string currentFilePath = null)
         {
             if (string.IsNullOrWhiteSpace(virtualOrRelativePath))
@@ -164,6 +194,7 @@ namespace MIISHandler.Runtime
                 return Path.GetFullPath(Path.Combine(_siteRoot, sub));
             }
 
+            // Relative paths (./, ../, filename) resolve against the anchor file's directory rather than site root.
             string anchorFile = currentFilePath ?? _currentPageFilePath;
             string baseDir = _siteRoot;
             if (!string.IsNullOrWhiteSpace(anchorFile))
@@ -176,6 +207,7 @@ namespace MIISHandler.Runtime
             return Path.GetFullPath(Path.Combine(baseDir, rel));
         }
 
+        /// <inheritdoc />
         public string GetAbsolutePath(string physicalPath)
         {
             if (string.IsNullOrWhiteSpace(physicalPath))
@@ -194,6 +226,7 @@ namespace MIISHandler.Runtime
             return "/" + full.Replace('\\', '/').TrimStart('/');
         }
 
+        /// <inheritdoc />
         public string ToAbsoluteUrl(string path, string currentLocalPath = null)
         {
             if (string.IsNullOrEmpty(path))
@@ -210,20 +243,24 @@ namespace MIISHandler.Runtime
             return VirtualPathHelper.Combine(currentFolder, path);
         }
 
+        /// <inheritdoc />
         public string TransformVirtualPaths(string content)
         {
             if (string.IsNullOrEmpty(content))
                 return content;
 
             content = content.Replace("~/", _basePath);
+            // Markdig percent-encodes "~" as "%7E" in link hrefs, matching IISHelpers.WebHelper.TransformVirtualPaths.
             return content.Replace("%7E/", _basePath);
         }
 
+        /// <inheritdoc />
         public string[] GetExtensionDirectories()
         {
             return _extensionDirectories;
         }
 
+        /// <inheritdoc />
         public object CacheGet(string key)
         {
             if (string.IsNullOrEmpty(key))
@@ -232,6 +269,7 @@ namespace MIISHandler.Runtime
             return _cache.TryGetValue(key, out object val) ? val : null;
         }
 
+        /// <inheritdoc />
         public void CacheSet(
             string key,
             object value,
@@ -242,9 +280,11 @@ namespace MIISHandler.Runtime
             if (string.IsNullOrEmpty(key))
                 return;
 
+            // Static builds are short-lived and single-snapshot, so file/timeout invalidation is handled by BuildManifest instead of watchers.
             _cache[key] = value;
         }
 
+        /// <inheritdoc />
         public List<string> GetTemplateDependencies(string templatePath)
         {
             if (string.IsNullOrEmpty(templatePath))
@@ -253,6 +293,7 @@ namespace MIISHandler.Runtime
             return _templateDependencies.TryGetValue(templatePath, out List<string> deps) ? deps : null;
         }
 
+        /// <inheritdoc />
         public void SetTemplateDependencies(string templatePath, List<string> dependencies)
         {
             if (string.IsNullOrEmpty(templatePath))
@@ -261,6 +302,7 @@ namespace MIISHandler.Runtime
             _templateDependencies[templatePath] = dependencies != null ? new List<string>(dependencies) : new List<string>();
         }
 
+        /// <summary>Clears all per-build in-memory caches and template dependency records.</summary>
         public void ClearCache()
         {
             _cache.Clear();

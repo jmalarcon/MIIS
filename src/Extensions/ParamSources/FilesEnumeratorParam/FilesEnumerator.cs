@@ -97,17 +97,21 @@ namespace MIISFilesEnumeratorFMS
 
         #region Caching
         /// <summary>
-        /// Adds cache dependencies for the source file depending on the current files being processed
+        /// Adds cache dependencies for the source file depending on the current files being processed.
+        /// Records a structured <see cref="FolderDependency"/> in all modes, and attaches IIS
+        /// <see cref="CacheDependency"/> / <see cref="FolderTreeCacheDependency"/> only when hosted in IIS.
         /// </summary>
-        /// <param name="currentFile"></param>
-        /// <param name="folderPath"></param>
-        /// <param name="allFiles"></param>
-        /// <param name="topOnly">If only the top folder is being watched</param>
+        /// <param name="currentFile">The file currently being rendered.</param>
+        /// <param name="folderPath">Physical path to the enumerated folder.</param>
+        /// <param name="allFiles">Optional list of files used to compute the next future publish timeout.</param>
+        /// <param name="topOnly">If only the top folder is being watched.</param>
+        /// <param name="includeDefFiles">Whether <c>index</c>/<c>default</c> files participate in the folder scope.</param>
         public static void AddFileCacheDependencies(MIISFile currentFile, string folderPath, IEnumerable<MarkdownFile> allFiles, bool topOnly, bool includeDefFiles = false)
         {
             //Always record structured folder dependency for incremental static builds
             currentFile.AddFolderDependency(folderPath, topOnly, includeDefFiles);
 
+            //Avoid creating FileSystemWatcher-backed CacheDependencies in short-lived CLI static builds.
             if (!MIISRuntimeContext.Current.IsStaticMode)
             {
                 if (topOnly)
@@ -183,10 +187,10 @@ namespace MIISFilesEnumeratorFMS
 
         #region Other generic aux methods
         /// <summary>
-        /// Returns the path in the file system from the relative path of a url
+        /// Returns the physical path in the file system from a virtual or relative folder path.
         /// </summary>
-        /// <param name="folderRelPath">Relative url path, such as "./", "/folder/" or "../posts/"</param>
-        /// <returns></returns>
+        /// <param name="folderRelPath">Relative or virtual path, such as <c>./</c>, <c>/folder/</c>, <c>~/folder/</c>, or <c>../posts/</c>.</param>
+        /// <param name="currentFilePath">Optional anchor file path used to resolve relative paths in static mode.</param>
         public static string GetFolderAbsPathFromName(string folderRelPath, string currentFilePath = null)
         {
             //Check if there's a folder specified

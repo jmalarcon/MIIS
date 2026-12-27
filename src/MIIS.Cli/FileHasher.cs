@@ -10,7 +10,8 @@ using MIISHandler.Runtime;
 namespace MIIS.Cli
 {
     /// <summary>
-    /// Memoized SHA-256 file hasher and folder-scope fingerprinter for a single build invocation.
+    /// Memoized SHA-256 file hasher and folder-scope fingerprinter scoped to a single build invocation,
+    /// ensuring each file or watched folder is hashed at most once even when referenced by many pages.
     /// </summary>
     internal sealed class FileHasher
     {
@@ -20,6 +21,7 @@ namespace MIIS.Cli
         private readonly Dictionary<string, string> _fileHashCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<FolderDependency, FolderFingerprintResult> _folderCache = new Dictionary<FolderDependency, FolderFingerprintResult>();
 
+        /// <summary>Computes (or retrieves from memo cache) the lowercase hex SHA-256 hash of a file on disk.</summary>
         public string HashFile(string fullPath)
         {
             string normalized = Path.GetFullPath(fullPath);
@@ -36,6 +38,7 @@ namespace MIIS.Cli
             }
         }
 
+        /// <summary>Computes the lowercase hex SHA-256 hash of a UTF-8 string.</summary>
         public static string HashString(string text)
         {
             using (var sha = SHA256.Create())
@@ -45,6 +48,11 @@ namespace MIIS.Cli
             }
         }
 
+        /// <summary>
+        /// Computes a deterministic fingerprint over all MIIS files matching <paramref name="dep"/>
+        /// (same extension, <c>_</c>-prefix, and default-file rules as <c>FilesEnumeratorHelper</c>),
+        /// along with the earliest future publish date so scheduled posts trigger invalidation on time.
+        /// </summary>
         public FolderFingerprintResult ComputeFolderFingerprint(FolderDependency dep, DateTime nowLocal)
         {
             if (_folderCache.TryGetValue(dep, out FolderFingerprintResult cached))
@@ -87,7 +95,7 @@ namespace MIIS.Cli
                 string hash = HashFile(file);
                 sb.Append(rel.ToLowerInvariant()).Append('=').Append(hash).Append('\n');
 
-                // Check if this file has a future publish date so the listing invalidates when that date passes
+                // Track the earliest future publish date so a listing page rebuilds once that post becomes published.
                 try
                 {
                     var md = new MarkdownFile(file);
@@ -101,7 +109,7 @@ namespace MIIS.Cli
                 }
                 catch
                 {
-                    // Ignore unreadable front-matter during fingerprinting
+                    // Ignore unreadable front-matter during fingerprinting; rendering will surface any real error.
                 }
             }
 
@@ -119,6 +127,7 @@ namespace MIIS.Cli
         }
     }
 
+    /// <summary>Result of fingerprinting a watched folder scope for incremental build invalidation.</summary>
     internal sealed class FolderFingerprintResult
     {
         public FolderFingerprintResult(string fingerprint, DateTime? nextFuturePublishUtc)
@@ -127,7 +136,10 @@ namespace MIIS.Cli
             NextFuturePublishUtc = nextFuturePublishUtc;
         }
 
+        /// <summary>SHA-256 digest of all matching files' relative paths and content hashes in the folder scope.</summary>
         public string Fingerprint { get; }
+
+        /// <summary>Earliest future publish timestamp (UTC) among files in the folder scope, or <c>null</c> if none.</summary>
         public DateTime? NextFuturePublishUtc { get; }
     }
 }

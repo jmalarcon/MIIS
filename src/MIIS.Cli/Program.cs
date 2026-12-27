@@ -2,8 +2,12 @@ using System;
 
 namespace MIIS.Cli
 {
+    /// <summary>
+    /// Entry point for the <c>miis-cli</c> static site generator command-line tool.
+    /// </summary>
     internal static class Program
     {
+        /// <summary>Parses CLI arguments, executes the requested command, and returns 0 on success or 1 on error.</summary>
         private static int Main(string[] args)
         {
             if (args.Length == 0 || HasFlag(args, "--help") || HasFlag(args, "-h"))
@@ -53,6 +57,7 @@ namespace MIIS.Cli
             }
         }
 
+        /// <summary>Parses <c>build</c> subcommand flags into a <see cref="BuildOptions"/> instance.</summary>
         private static bool TryParseBuildOptions(string[] args, int startIndex, out BuildOptions options, out string error)
         {
             options = new BuildOptions();
@@ -121,6 +126,7 @@ namespace MIIS.Cli
             return true;
         }
 
+        /// <summary>Consumes the next CLI argument as the value for the option at <paramref name="index"/>.</summary>
         private static bool TryReadValue(string[] args, ref int index, out string value, out string error)
         {
             if (index + 1 >= args.Length)
@@ -135,6 +141,7 @@ namespace MIIS.Cli
             return true;
         }
 
+        /// <summary>Returns <c>true</c> if <paramref name="flag"/> appears anywhere in <paramref name="args"/>.</summary>
         private static bool HasFlag(string[] args, string flag)
         {
             foreach (string arg in args)
@@ -145,6 +152,7 @@ namespace MIIS.Cli
             return false;
         }
 
+        /// <summary>Writes CLI usage and option reference to standard output.</summary>
         private static void PrintUsage()
         {
             Console.WriteLine("MIIS Static Site Generator CLI");
