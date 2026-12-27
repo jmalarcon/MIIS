@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using Markdig;
 using IISHelpers;
 using IISHelpers.YAML;
+using MIISHandler.Runtime;
 
 namespace MIISHandler
 {
@@ -75,7 +76,7 @@ namespace MIISHandler
         {
             this.FilePath = mdFilePath;
             //Initializae cache item
-            this.CachedContentItem = HttpRuntime.Cache[this.CachingId] as MarkdownFileCacheItem;
+            this.CachedContentItem = MIISRuntimeContext.Current.CacheGet(this.CachingId) as MarkdownFileCacheItem;
             if (this.CachedContentItem == null) this.CachedContentItem = new MarkdownFileCacheItem();
 
             //Initialize the file dependencies
@@ -83,6 +84,8 @@ namespace MIISHandler
             {
                 this.FilePath   //Add current file as cache dependency (the render process will add the fragments and other files if needed)
             };
+            this._folderDependencies = new List<FolderDependency>();
+            this._probedFileDependencies = new List<string>();
 
             //No special dependencies by default (normally this is not used)
             this.SpecialDependencies = null;
@@ -426,6 +429,30 @@ namespace MIISHandler
         //The file paths of files the current file depends on, including itself (current file + fragments)
         internal List<string> Dependencies { get; private set; }
 
+        private readonly List<FolderDependency> _folderDependencies;
+        private readonly List<string> _probedFileDependencies;
+
+        /// <summary>
+        /// All physical files (and top-level folders added via AddFileDependency) recorded while rendering this file.
+        /// </summary>
+        public IReadOnlyCollection<string> FileDependencies => this.Dependencies;
+
+        /// <summary>
+        /// All watched folder dependencies (e.g. from FilesFromFolder/TagsFromFolder/CategsFromFolder/PaginatorForFolder).
+        /// </summary>
+        public IReadOnlyCollection<FolderDependency> FolderDependencies => _folderDependencies;
+
+        /// <summary>
+        /// Optional candidate file paths that were probed during rendering (e.g. missing *fragment files)
+        /// so incremental builds can detect when one is later created.
+        /// </summary>
+        public IReadOnlyCollection<string> ProbedFileDependencies => _probedFileDependencies;
+
+        /// <summary>
+        /// True when a custom extension or request parameter explicitly disabled caching for this file.
+        /// </summary>
+        public bool IsCacheDisabled => _CachingEnabled == false;
+
         //This can be used to cache the file using specialized dependencies and not only specific files or folders
         private List<CacheDependency> SpecialDependencies { get; set; }
 
@@ -565,10 +592,14 @@ namespace MIISHandler
         //It just takes into account registered query string fields declared by FM sources. Any other QS field is ignored
         internal string GetQueryStringCachingSuffix()
         {
-            if (string.IsNullOrWhiteSpace(HttpContext.Current.Request.Url.Query))
+            IMIISRuntimeContext runtime = MIISRuntimeContext.Current;
+            if (string.IsNullOrWhiteSpace(runtime.QueryStringRaw))
                 return string.Empty;
 
-            var qsFlds = HttpContext.Current.Request.QueryString;
+            var qsFlds = runtime.QueryString;
+            if (qsFlds == null)
+                return string.Empty;
+
             //Get all fields that have values in the current qs joined in the form field=value&field2=value2...
             string res = string.Join("&",
                             (from f in _CachingQueryStringFields
@@ -602,6 +633,47 @@ namespace MIISHandler
             filePaths.ForEach(delegate(string filePath) {
                 this.AddFileDependency(filePath);
             });
+        }
+
+        internal void AddFolderDependency(string folderPath, bool topOnly, bool includeDefaultFiles = false)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
+                return;
+
+            var dep = new FolderDependency(folderPath, topOnly, includeDefaultFiles);
+            if (!_folderDependencies.Contains(dep))
+                _folderDependencies.Add(dep);
+        }
+
+        internal void AddProbedFileDependency(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+                return;
+
+            string fullPath = Path.GetFullPath(filePath);
+            if (!_probedFileDependencies.Contains(fullPath, StringComparer.OrdinalIgnoreCase))
+                _probedFileDependencies.Add(fullPath);
+        }
+
+        internal void MergeDependenciesFrom(MarkdownFile source)
+        {
+            if (source == null || ReferenceEquals(this, source))
+                return;
+
+            foreach (string dep in source.Dependencies)
+                AddFileDependency(dep);
+
+            foreach (FolderDependency folderDep in source._folderDependencies)
+            {
+                if (!_folderDependencies.Contains(folderDep))
+                    _folderDependencies.Add(folderDep);
+            }
+
+            foreach (string probed in source._probedFileDependencies)
+                AddProbedFileDependency(probed);
+
+            if (source.IsCacheDisabled)
+                this.CachingEnabled = false;
         }
 
         /// <summary>
@@ -699,21 +771,13 @@ namespace MIISHandler
 
             if (this.CachingEnabled)
             {
-                CacheDependency deps = GetCacheDependencies();
-
                 double cachingTimeout = this.CachingTimeOut;
-                //Add to Cache
-                if (cachingTimeout > 0)
-                {
-                    //Cache invalidation when files change or after a certain time
-                    HttpRuntime.Cache.Insert(this.CachingId, this.CachedContentItem, deps,
-                        DateTime.UtcNow.AddSeconds(cachingTimeout), Cache.NoSlidingExpiration);
-                }
-                else
-                {
-                    //Cache invalidation just when files change
-                    HttpRuntime.Cache.Insert(this.CachingId, this.CachedContentItem, deps); //Add result to cache with dependency on the needed files and folders
-                }
+                MIISRuntimeContext.Current.CacheSet(
+                    this.CachingId,
+                    this.CachedContentItem,
+                    this.Dependencies,
+                    this.SpecialDependencies,
+                    cachingTimeout);
             }
             
             _isPersistedToCache = true;
@@ -725,12 +789,12 @@ namespace MIISHandler
         
         private void AddFMToCache(string fm)
         {
-            HttpRuntime.Cache.Insert(this.FilePath + "_FM", fm, new CacheDependency(this.FilePath));
+            MIISRuntimeContext.Current.CacheSet(this.FilePath + "_FM", fm, new[] { this.FilePath });
         }
 
         private string GetFMFromCache()
         {
-            return HttpRuntime.Cache[this.FilePath + "_FM"] as string;
+            return MIISRuntimeContext.Current.CacheGet(this.FilePath + "_FM") as string;
         }
 
         #endregion

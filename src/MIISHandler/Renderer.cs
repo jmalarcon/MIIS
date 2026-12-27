@@ -12,6 +12,7 @@ using Markdig;
 using DotLiquid;
 using MIISHandler.Filters;
 using MIISHandler.FMSources;
+using MIISHandler.Runtime;
 using Markdig.Extensions.AutoIdentifiers;
 
 namespace MIISHandler
@@ -39,26 +40,73 @@ namespace MIISHandler
         private static readonly string FILE_FRAGMENT_PREFIX = "*";  //How to identify fragments placeholders in content files
         #endregion
 
-        #region Constructor
-        static Renderer()
+        #region Initialization
+        private static readonly object _initLock = new object();
+        private static readonly HashSet<string> _loadedExtensionDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _loadedAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static bool _dotLiquidConfigured = false;
+
+        /// <summary>
+        /// Ensures custom extensions are registered from the active runtime context's extension directories
+        /// and DotLiquid global conventions (naming, dateformat) are configured.
+        /// Safe to call multiple times; in CLI/test mode, call ConfigureDotLiquid() explicitly when switching site roots.
+        /// </summary>
+        public static void EnsureInitialized()
         {
-            //Dynamically setup and add to DotLiquid template processor all the new custom tags, filters and FM sources
-            RegisterCustomExtensions();
+            IMIISRuntimeContext runtime = MIISRuntimeContext.Current;
 
-            //Configure DotLiquid (once)
+            lock (_initLock)
+            {
+                RegisterCustomExtensionsFromDirectories(runtime.GetExtensionDirectories());
 
-            //Check if the CSharp Naming convention is to be used (RubyNamingConvention by default)
-            //naming: csharp in the root web.config 
-            //(this is only set once for the whole application because it's an static property 
-            //of the DotLiquid template rendering engine)
-            if (FieldValuesHelper.GetFieldValue("naming", null, "ruby") == "csharp")
+                if (!_dotLiquidConfigured)
+                {
+                    ConfigureDotLiquidInternal(runtime);
+                    _dotLiquidConfigured = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Configures DotLiquid static conventions (NamingConvention and UseRubyDateFormat)
+        /// from the active runtime context's root configuration (or explicit overrides).
+        /// </summary>
+        public static void ConfigureDotLiquid(string naming = null, string dateFormat = null)
+        {
+            lock (_initLock)
+            {
+                ConfigureDotLiquidInternal(MIISRuntimeContext.Current, naming, dateFormat);
+                _dotLiquidConfigured = true;
+            }
+        }
+
+        /// <summary>
+        /// Explicitly registers custom MIIS Tags, Filters, and FMSources from an already-loaded assembly.
+        /// </summary>
+        public static void RegisterExtensionsFromAssembly(Assembly assembly)
+        {
+            if (assembly == null) return;
+            lock (_initLock)
+            {
+                if (_loadedAssemblies.Add(assembly.FullName))
+                {
+                    RegisterCustomTagsInAssembly(assembly);
+                    RegisterCustomFiltersInAssembly(assembly);
+                    RegisterCustomFMSourcesInAssembly(assembly);
+                }
+            }
+        }
+
+        private static void ConfigureDotLiquidInternal(IMIISRuntimeContext runtime, string namingOverride = null, string dateFormatOverride = null)
+        {
+            string naming = namingOverride ?? FieldValuesHelper.GetFieldValue("naming", null, "ruby");
+            if (string.Equals(naming, "csharp", StringComparison.OrdinalIgnoreCase))
                 Template.NamingConvention = new DotLiquid.NamingConventions.CSharpNamingConvention();
             else
                 Template.NamingConvention = new DotLiquid.NamingConventions.RubyNamingConvention();
 
-            //Check which date formatting to use (Ruby/strftime or C#, C# by default)
-            //DateFormat parameter
-            Liquid.UseRubyDateFormat = (FieldValuesHelper.GetFieldValue("dateformat", null, "csharp") == "ruby");
+            string dateFormat = dateFormatOverride ?? FieldValuesHelper.GetFieldValue("dateformat", null, "csharp");
+            Liquid.UseRubyDateFormat = string.Equals(dateFormat, "ruby", StringComparison.OrdinalIgnoreCase);
         }
         #endregion
 
@@ -66,6 +114,7 @@ namespace MIISHandler
 
         public static string RenderLiquidTags(string rawContent, MarkdownFile contextFile)
         {
+            EnsureInitialized();
             //Process the content tags (if any) with DotLiquid
             Template parser = Template.Parse(rawContent);
             string res = parser.Render(contextFile.FieldsResolver);
@@ -124,8 +173,8 @@ namespace MIISHandler
         /// <returns>The final HTML to return to the client</returns>
         public static string RenderMarkdownFile(MarkdownFile md)
         {
-            //Get current template and layout
-            HttpContext ctx = HttpContext.Current;
+            EnsureInitialized();
+            IMIISRuntimeContext runtime = MIISRuntimeContext.Current;
 
             string template = DEFAULT_TEMPLATE; //The default template for the final HTML
             string templateFile = GetCurrentTemplateFile(md); //Get the curent template layout path
@@ -142,7 +191,7 @@ namespace MIISHandler
                     List<string> templateDependencies = new List<string>();
                     try
                     {
-                        template = ReadTemplate(templateFile, ctx, templateDependencies);    //Read, transform and cache template
+                        template = ReadTemplate(templateFile, runtime, templateDependencies);    //Read, transform and cache template
                         //Add template file's dependences as dependences for the Markdown file cache too
                         md.AddFileDependencies(templateDependencies);
                     }
@@ -158,7 +207,7 @@ namespace MIISHandler
             }
 
             //Check if there're fragments in the layout and process them
-            template = InjectFragments(template, md, ctx);
+            template = InjectFragments(template, md, runtime);
 
             //Process the template with DotLiquid for this file (the {{content}} placeholder is resolved in the MDFieldsResolver
             Template parser = Template.Parse(template);
@@ -166,7 +215,7 @@ namespace MIISHandler
             CheckParserForSpecialErrors(parser.Errors);
 
             //Transform virtual paths
-            tempContent = WebHelper.TransformVirtualPaths(tempContent);
+            tempContent = runtime.TransformVirtualPaths(tempContent);
 
             //HACK: remove possible delimiters to prevent the processing of HTML contents inside Markdown files (see MDFieldsResolver.cs)
             //Normal delimiters
@@ -219,8 +268,11 @@ namespace MIISHandler
 
             //If both the template folder and the layout are established, then get the base folder for the templates
             //This base path for the templates parameter is only available through Web.config. NOT in the file Front Matter (we're skipping the file in the following call)
-            string basePath = FieldValuesHelper.GetFieldValue("TemplatesBasePath", null, "~/Templates/");
-            return VirtualPathUtility.AppendTrailingSlash(basePath) + VirtualPathUtility.AppendTrailingSlash(templateName) + layoutName;
+            string basePath = MIISRuntimeContext.Current.GetConfigValue(
+                FieldValuesHelper.WEB_CONFIG_PARAM_PREFIX + "TemplatesBasePath",
+                md.FilePath,
+                MIISRuntimeContext.Current.GetConfigValue("TemplatesBasePath", md.FilePath, "~/Templates/"));
+            return VirtualPathHelper.AppendTrailingSlash(basePath) + VirtualPathHelper.AppendTrailingSlash(templateName) + layoutName;
         }
 
         /// <summary>
@@ -233,10 +285,10 @@ namespace MIISHandler
         /// <returns>The text contents of the template</returns>
         /// <exception cref="System.Security.SecurityException">Thrown if the app has no read access to the requested file</exception>
         /// <exception cref="System.IO.FileNotFoundException">Thrown when the requested file does not exist</exception>
-        private static string ReadTemplate(string templateVirtualPath, HttpContext ctx, List<string> cacheDependencies, List<string> graph = null, bool isInclude = false)
+        private static string ReadTemplate(string templateVirtualPath, IMIISRuntimeContext runtime, List<string> cacheDependencies, List<string> graph = null, bool isInclude = false)
         {
-            string templatePath = ctx.Server.MapPath(templateVirtualPath);
-            string cachedContent = HttpRuntime.Cache[templatePath] as string;   //Templates are always cached for performance reasons (no switch/parameter to disable it)
+            string templatePath = runtime.MapPath(templateVirtualPath);
+            string cachedContent = runtime.CacheGet(templatePath) as string;   //Templates are always cached for performance reasons (no switch/parameter to disable it)
             if (string.IsNullOrEmpty(cachedContent))
             {
                 //Check for circular references
@@ -277,8 +329,8 @@ namespace MIISHandler
                     if (!string.IsNullOrEmpty(layout))
                     {
                         //Process the layout
-                        string parentTemplateVPath = VirtualPathUtility.RemoveTrailingSlash(VirtualPathUtility.GetDirectory(templateVirtualPath)) + "/" + layout; ;
-                        string parentTemplateContent = ReadTemplate(parentTemplateVPath, ctx, cacheDependencies, graph);
+                        string parentTemplateVPath = VirtualPathHelper.RemoveTrailingSlash(VirtualPathHelper.GetDirectory(templateVirtualPath)) + "/" + layout;
+                        string parentTemplateContent = ReadTemplate(parentTemplateVPath, runtime, cacheDependencies, graph);
                         //Substitute the content field in the parent layout, with the current template's content
                         templateContents = TemplatingHelper.ReplacePlaceHolder(parentTemplateContent, "content", templateContents);
                     }
@@ -293,7 +345,7 @@ namespace MIISHandler
                 //Substitute includes with their contents
                 foreach (string include in includes)
                 {
-                    string includeFileName = VirtualPathUtility.RemoveTrailingSlash(VirtualPathUtility.GetDirectory(templateVirtualPath)) + "/" + include.Substring(FILE_INCLUDES_PREFIX.Length);  //The current template file folder + the include filename
+                    string includeFileName = VirtualPathHelper.RemoveTrailingSlash(VirtualPathHelper.GetDirectory(templateVirtualPath)) + "/" + include.Substring(FILE_INCLUDES_PREFIX.Length);  //The current template file folder + the include filename
                     try
                     {
                         //Initialize graph to detect circular references
@@ -309,7 +361,7 @@ namespace MIISHandler
                         {
                             newGraph = graph;
                         }
-                        phValue = ReadTemplate(includeFileName, ctx, cacheDependencies, newGraph, true);    //Insert the raw contents of the include (no processing!)
+                        phValue = ReadTemplate(includeFileName, runtime, cacheDependencies, newGraph, true);    //Insert the raw contents of the include (no processing!)
                     }
                     catch(CircularReferenceException crex)
                     {
@@ -338,16 +390,16 @@ namespace MIISHandler
                     templateContents = TemplatingHelper.ReplacePlaceHolder(templateContents, "basefolder", "~/");
                     //Template base folder
                     templateContents = TemplatingHelper.ReplacePlaceHolder(templateContents, "templatebasefolder",
-                        VirtualPathUtility.RemoveTrailingSlash(VirtualPathUtility.GetDirectory(VirtualPathUtility.ToAbsolute(templateVirtualPath))));
+                        VirtualPathHelper.RemoveTrailingSlash(VirtualPathHelper.GetDirectory(runtime.ToAbsoluteUrl(templateVirtualPath))));
 
                     //Transform virtual paths into absolute to the root paths (This is done only once per file if cached)
-                    templateContents = WebHelper.TransformVirtualPaths(templateContents);
+                    templateContents = runtime.TransformVirtualPaths(templateContents);
 
                     //If it's the main file, add result to cache with dependency on the file(s)
                     //Templates are cached ALWAYS, and this is not dependent on the caching parameter (that one is only for MarkDown or MDH files)
-                    HttpRuntime.Cache.Insert(templatePath, templateContents, new CacheDependency(cacheDependencies.ToArray()));
+                    runtime.CacheSet(templatePath, templateContents, cacheDependencies);
                     //Keep a list of template's dependencies to reuse when not reading from cache
-                    ctx.Application[templatePath] = cacheDependencies;
+                    runtime.SetTemplateDependencies(templatePath, new List<string>(cacheDependencies));
                 }
 
                 return templateContents; //Return content
@@ -355,7 +407,9 @@ namespace MIISHandler
             else
             {
                 //Get dependencies for this template
-                cacheDependencies.AddRange(ctx.Application[templatePath] as List<string>);
+                List<string> cachedDeps = runtime.GetTemplateDependencies(templatePath);
+                if (cachedDeps != null)
+                    cacheDependencies.AddRange(cachedDeps);
                 return cachedContent;   //Return directly from cache
             }
         }
@@ -366,20 +420,32 @@ namespace MIISHandler
         //If two (.md and .mdh) files exist with that name, the one with the same extension as the current file gets precedence
         //They allow to insert "fragments" of the same resulting file in the template positions we want.
         //The placeholders that they contain will be later parsed and processed as normal fields in the file
-        private static string InjectFragments(string layoutHtml, MarkdownFile md, HttpContext ctx)
+        private static string InjectFragments(string layoutHtml, MarkdownFile md, IMIISRuntimeContext runtime)
         {
             string tempContent = layoutHtml;
             string[] fragments = TemplatingHelper.GetAllPlaceHolderNames(tempContent, phPrefix: FILE_FRAGMENT_PREFIX);
             foreach(string fragmentName in fragments)
             {
                 string fragmentContent = string.Empty;   //Default empty value
-                string fragmentFileName = ctx.Server.MapPath(Path.GetFileNameWithoutExtension(md.FileName) + fragmentName.Substring(FILE_FRAGMENT_PREFIX.Length));  //Removing the "*" at the beginning
+                string fragmentBasePath = runtime.MapPath(Path.GetFileNameWithoutExtension(md.FileName) + fragmentName.Substring(FILE_FRAGMENT_PREFIX.Length), md.FilePath);  //Removing the "*" at the beginning
 
-                //Test if a file the same file extension exists
-                if (File.Exists(fragmentFileName + md.FileExt))
-                    fragmentFileName += md.FileExt;
-                else  //Try with the other file extension (.md or .mdh depending of the current file's extension)
-                    fragmentFileName += (md.FileExt == MarkdownFile.MARKDOWN_DEF_EXT) ? MarkdownFile.HTML_EXT : MarkdownFile.MARKDOWN_DEF_EXT;
+                string sameExtPath = fragmentBasePath + md.FileExt;
+                string altExtPath = fragmentBasePath + ((md.FileExt == MarkdownFile.MARKDOWN_DEF_EXT) ? MarkdownFile.HTML_EXT : MarkdownFile.MARKDOWN_DEF_EXT);
+
+                //Test if a file with the same file extension exists
+                string fragmentFileName;
+                if (File.Exists(sameExtPath))
+                {
+                    fragmentFileName = sameExtPath;
+                }
+                else
+                {
+                    //Record missing higher-priority fragment path so creating it later invalidates incremental builds
+                    md.AddProbedFileDependency(sameExtPath);
+                    fragmentFileName = altExtPath;
+                    if (!File.Exists(altExtPath))
+                        md.AddProbedFileDependency(altExtPath);
+                }
 
                 //Try to read the file with fragment
                 try
@@ -392,6 +458,7 @@ namespace MIISHandler
                     //If it's Markdown, convert to HTML before substitution
                     if (md.FileExt == MarkdownFile.MARKDOWN_DEF_EXT)
                         fragmentContent = ConvertMarkdown2Html(fragmentContent, md.UseEmoji, md.EnabledMDExtensions);
+                    md.MergeDependenciesFrom(mdFld);
                 }
                 catch
                 {
@@ -475,57 +542,53 @@ namespace MIISHandler
             });
         }
 
-        //Loads all of the Tags, Fields and custom FM sources from the asemblies in the "Bin" folder
-        //Source: https://stackoverflow.com/a/5599581/4141866
-        private static void LoadAndRegisterCustomExtensionsInAssemblies()
+        //Loads all of the Tags, Fields and custom FM sources from the assemblies in the given directories
+        private static void RegisterCustomExtensionsFromDirectories(string[] directories)
         {
-            //Path to the bin folder
-            string binPath = Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "bin");
-            //The names of the assemblies currently referenced in the app (to prevent checking them for custom Tags)
-            AssemblyName[] referencedAssemblies = Assembly.GetExecutingAssembly().GetReferencedAssemblies();
-            List<string> referencedAssembliesNamesList = referencedAssemblies.Select(ra => ra.FullName).ToList<string>();
-
-            foreach (string dll in Directory.GetFiles(binPath, "*.dll", SearchOption.AllDirectories))   //Including subdirectories, so you can add the custom tags in subfolders
+            //Always ensure built-in extensions in MIISHandler itself (e.g. InsertFile) are registered
+            Assembly executingAssembly = Assembly.GetExecutingAssembly();
+            if (_loadedAssemblies.Add(executingAssembly.FullName))
             {
-                try
-                {
-                    Assembly loadedAssembly = Assembly.LoadFile(dll);
-                    //If it's not an assembly referenced by the main app (the main app is not in the list, so it's also checked and loaded)
-                    if (referencedAssembliesNamesList.IndexOf(loadedAssembly.FullName) < 0)
-                    {
-                        RegisterCustomTagsInAssembly(loadedAssembly);
-                        RegisterCustomFiltersInAssembly(loadedAssembly);
-                        RegisterCustomFMSourcesInAssembly(loadedAssembly);
-                    }
-                }
-                catch (FileLoadException)
-                { } // The Assembly has already been loaded. This really shouldn't happen due to the lock, but sometimes happens apparently during development.
-                catch (BadImageFormatException)
-                { } // If a BadImageFormatException exception is thrown, the file is not an assembly.
+                RegisterCustomTagsInAssembly(executingAssembly);
+                RegisterCustomFiltersInAssembly(executingAssembly);
+                RegisterCustomFMSourcesInAssembly(executingAssembly);
             }
-        }
-        
-        //Registers all the custom Liquid tags and filters in the project. It will do it only the first time
-        private static void RegisterCustomExtensions()
-        {
-            HttpApplicationState app = HttpContext.Current.Application;
-            if (app[MIIS_EXTENSIONS_ADDED_FLAG] == null)   //Tags had not been added before
+
+            if (directories == null || directories.Length == 0)
+                return;
+
+            //The names of the assemblies currently referenced in the app (to prevent checking them for custom Tags)
+            AssemblyName[] referencedAssemblies = executingAssembly.GetReferencedAssemblies();
+            HashSet<string> referencedAssembliesNames = new HashSet<string>(referencedAssemblies.Select(ra => ra.FullName), StringComparer.OrdinalIgnoreCase);
+
+            foreach (string rawDir in directories)
             {
-                app.Lock(); //Prevent parallel request to add the tags twice
-                try
+                if (string.IsNullOrWhiteSpace(rawDir) || !Directory.Exists(rawDir))
+                    continue;
+
+                string fullDir = Path.GetFullPath(rawDir);
+                if (!_loadedExtensionDirs.Add(fullDir))
+                    continue;
+
+                foreach (string dll in Directory.GetFiles(fullDir, "*.dll", SearchOption.AllDirectories))   //Including subdirectories, so you can add the custom tags in subfolders
                 {
-                    //Load Custom Tag assemblies and register them
-                    LoadAndRegisterCustomExtensionsInAssemblies();
-                    app[MIIS_EXTENSIONS_ADDED_FLAG] = 1;   //Anything in the value would do to flag that Tags have been inserted
-                }
-                catch
-                {
-                    //retrow the exception
-                    throw;
-                }
-                finally
-                {
-                    app.UnLock();   //Ensure application state is not locked
+                    try
+                    {
+                        Assembly loadedAssembly = Assembly.LoadFrom(dll);
+                        //If it's not an assembly referenced by the main app and not already registered
+                        if (!referencedAssembliesNames.Contains(loadedAssembly.FullName) && _loadedAssemblies.Add(loadedAssembly.FullName))
+                        {
+                            RegisterCustomTagsInAssembly(loadedAssembly);
+                            RegisterCustomFiltersInAssembly(loadedAssembly);
+                            RegisterCustomFMSourcesInAssembly(loadedAssembly);
+                        }
+                    }
+                    catch (FileLoadException)
+                    { } // The Assembly has already been loaded.
+                    catch (BadImageFormatException)
+                    { } // If a BadImageFormatException exception is thrown, the file is not an assembly.
+                    catch (ReflectionTypeLoadException)
+                    { } // Skip assemblies with missing optional dependencies
                 }
             }
         }

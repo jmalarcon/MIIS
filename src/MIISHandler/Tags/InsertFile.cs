@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Web;
 using DotLiquid;
+using MIISHandler.Runtime;
 
 namespace MIISHandler.Tags
 {
@@ -73,10 +74,9 @@ namespace MIISHandler.Tags
         //Renders the file
         public override void Render(Context context, TextWriter result)
         {
-            //Current HTTPContext
-            HttpContext ctx = HttpContext.Current;
+            IMIISRuntimeContext runtime = MIISRuntimeContext.Current;
             //Current MD or MDH file (needed for cache management and circular references detection)
-            dynamic parentFile = context[MDFieldsResolver.INTERNAL_REFERENCE_TO_CURRENT_FILE]; //as MIISFile;
+            MIISFile parentFile = context[MDFieldsResolver.INTERNAL_REFERENCE_TO_CURRENT_FILE] as MIISFile;
 
             //Process the current parameter to allow the substitution of possible values, to be able to use them as parameters for this inserFile tag
             _parentFileRenderParams = RenderParameters.FromContext(context, result.FormatProvider);
@@ -93,7 +93,7 @@ namespace MIISHandler.Tags
             //Don't need to check if it's a valid file, because this has already be done in the Initialize method
             try
             {
-                string fp2File = ctx.Server.MapPath(_fileName);    //Full path to the inserted file
+                string fp2File = runtime.MapPath(_fileName, parentFile?.FilePath);    //Full path to the inserted file
                     
                 //Checks if current file has been referenced before or not
                 object crdObj = context[CRD_CONTEXT_VAR_NAME];    //Try to get a CR Detector from context
@@ -158,10 +158,16 @@ namespace MIISHandler.Tags
                         break;
                     default:    //It's a thrid party file's context
                         //In this case we need to use the MIISFile that represents the third file, as the context
-                        MDFieldsResolver renderContext = new MarkdownFile(ctx.Server.MapPath(_renderContextType), false).FieldsResolver;
+                        string contextFilePath = runtime.MapPath(_renderContextType, parentFile?.FilePath);
+                        parentFile?.AddFileDependency(contextFilePath);
+                        MarkdownFile thirdPartyFile = new MarkdownFile(contextFilePath, false);
+                        MDFieldsResolver renderContext = thirdPartyFile.FieldsResolver;
                         subRenderedContent = partial.Render(renderContext);
+                        parentFile?.MergeDependenciesFrom(thirdPartyFile);
                         break;
                 }
+
+                parentFile?.MergeDependenciesFrom(insertedFile);
 
                 //Further process the results into HTML if the injected file its a Markdown file
                 if (insertedFile.FileExt == MarkdownFile.MARKDOWN_DEF_EXT)

@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Collections.Generic;
 using IISHelpers;
 using MIISHandler.FMSources;
+using MIISHandler.Runtime;
 
 namespace MIISHandler
 {
@@ -116,7 +117,10 @@ namespace MIISHandler
             }
 
             //Retrieve from Web.config using the app-specific prefix or without it if it's not present
-            return WebHelper.GetParamValue(WEB_CONFIG_PARAM_PREFIX + name, WebHelper.GetParamValue(name, defValue));
+            IMIISRuntimeContext runtime = MIISRuntimeContext.Current;
+            string filePath = md?.FilePath;
+            string fallback = runtime.GetConfigValue(name, filePath, defValue);
+            return runtime.GetConfigValue(WEB_CONFIG_PARAM_PREFIX + name, filePath, fallback);
         }
 
         /// <summary>

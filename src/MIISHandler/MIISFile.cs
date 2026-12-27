@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web.Caching;
+using MIISHandler.Runtime;
 
 namespace MIISHandler
 {
@@ -116,7 +117,7 @@ namespace MIISHandler
             {
                 if (_url == "")
                 {
-                    string absPath = IISHelpers.WebHelper.GetAbsolutePath(this.FilePath);
+                    string absPath = MIISRuntimeContext.Current.GetAbsolutePath(this.FilePath);
                     //Remove the file name if it's a default one (index.md(h) or default.md(h)
                     _url = Regex.Replace(absPath, @"^(.*\/)(index|default)(\.[^\/]+)$", "$1", RegexOptions.IgnoreCase);
                 }
@@ -314,6 +315,23 @@ namespace MIISHandler
         public void AddFileDependency(string filePath)
         {
             _md.AddFileDependency(filePath);
+        }
+
+        /// <summary>
+        /// Allows a custom tag or FM source to register a watched folder dependency (top folder only or recursive)
+        /// for both IIS caching and CLI incremental builds.
+        /// </summary>
+        public void AddFolderDependency(string folderPath, bool topOnly, bool includeDefaultFiles = false)
+        {
+            _md.AddFolderDependency(folderPath, topOnly, includeDefaultFiles);
+        }
+
+        /// <summary>
+        /// Propagates all recorded dependencies from an included/sub-rendered MarkdownFile into this file.
+        /// </summary>
+        internal void MergeDependenciesFrom(MarkdownFile source)
+        {
+            _md.MergeDependenciesFrom(source);
         }
 
         /// <summary>

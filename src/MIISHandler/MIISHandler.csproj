@@ -75,6 +75,11 @@
     <Compile Include="MIISHandler.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Renderer.cs" />
+    <Compile Include="Runtime\FolderDependency.cs" />
+    <Compile Include="Runtime\HttpMIISRuntimeContext.cs" />
+    <Compile Include="Runtime\IMIISRuntimeContext.cs" />
+    <Compile Include="Runtime\MIISRuntimeContext.cs" />
+    <Compile Include="Runtime\VirtualPathHelper.cs" />
     <Compile Include="Tags\InsertFile.cs" />
   </ItemGroup>
   <ItemGroup>

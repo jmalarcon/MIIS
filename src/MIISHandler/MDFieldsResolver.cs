@@ -4,6 +4,7 @@ using System.Linq;
 using System.Web;
 using DotLiquid;
 using IISHelpers;
+using MIISHandler.Runtime;
 using MIISHandler.Tags;
 
 namespace MIISHandler
@@ -23,7 +24,7 @@ namespace MIISHandler
 
         private readonly MarkdownFile _parentFile;
         private readonly MIISFile _mdProxy;
-        private readonly HttpContext _ctx;
+        private readonly IMIISRuntimeContext _runtime;
 
         //This dictionary prevents custom field values to be retrieved more than once, at the cost of taking up a little bit more memory
         private readonly IDictionary<string, object> InternalFileFieldCache = new Dictionary<string, object>();
@@ -33,7 +34,7 @@ namespace MIISHandler
         {
             _parentFile = mdFile;
             _mdProxy = new MIISFile(_parentFile);
-            _ctx = HttpContext.Current;
+            _runtime = MIISRuntimeContext.Current;
         }
 
         //Retrieves the value for the specified field or returns an empty string if it doesn't exist
@@ -80,22 +81,22 @@ namespace MIISHandler
                     res = _parentFile.DateLastModified;
 					break;
                 case "isauthenticated":
-                    res = _ctx.User.Identity.IsAuthenticated;
+                    res = _runtime.IsAuthenticated;
 					break;
                 case "authtype":
-                    res = _ctx.User.Identity.AuthenticationType;
+                    res = _runtime.AuthType;
 					break;
                 case "username":
-                    res = _ctx.User.Identity.Name;
+                    res = _runtime.UserName;
 					break;
                 case "domain":
-                    res = _ctx.Request.Url.Authority;
+                    res = _runtime.Domain;
 					break;
                 case "baseurl":
-                    res = $"{_ctx.Request.Url.Scheme}{System.Uri.SchemeDelimiter}{_ctx.Request.Url.Authority}";
+                    res = _runtime.BaseUrl;
 					break;
                 case "clientip":
-                    res = WebHelper.GetIPAddress();
+                    res = _runtime.ClientIp;
                     break;
                 case "now":
                 case "today":
@@ -105,10 +106,10 @@ namespace MIISHandler
                     res = DateTime.Now.ToString("hh:mm:ss tt");
 					break;
                 case "url":
-                    res = _ctx.Request.RawUrl;
+                    res = _runtime.CurrentRequestRawUrl;
 					break;
                 case "urlnoext":
-                    res = IOHelper.RemoveFileExtension(_ctx.Request.RawUrl);
+                    res = IOHelper.RemoveFileExtension(_runtime.CurrentRequestRawUrl);
                     //Files processed by MIIS always have extension on disk
                     //res = _ctx.Request.Path.Remove(_ctx.Request.Path.LastIndexOf("."));
                     break;
@@ -180,7 +181,7 @@ namespace MIISHandler
                                 {
                                     try
                                     {
-                                        string fpfPath = _ctx.Server.MapPath(resAsString);    //The File-Processing Field path
+                                        string fpfPath = _runtime.MapPath(resAsString, _parentFile.FilePath);    //The File-Processing Field path
                                         MarkdownFile insertedFile = new MarkdownFile(fpfPath, false);   //No processing of FPF beyond this layer is allowed to prevent circular references
 
                                         //If the parent file is a Markdown file
@@ -202,10 +203,10 @@ namespace MIISHandler
                                             res = insertedFile.ComponentHtml; //Use the final HTML (WITHOUT the template (except in components) and WITH the liquid tags processed in its own context)
                                         }
 
-                                        //Add the processed file to the dependencies of the currently processed content file, 
-                                        //so that the file is invalidated when the FPF changes (if caching is enabled)
-                                        //The FPF is already cached too if caching is enabled
+                                        //Add the processed file and its transitive dependencies to the currently processed content file, 
+                                        //so that the file is invalidated when the FPF or its own dependencies change
                                         _parentFile.AddFileDependency(fpfPath);
+                                        _parentFile.MergeDependenciesFrom(insertedFile);
                                     }
                                     catch (System.Security.SecurityException)
                                     {
@@ -243,14 +244,11 @@ namespace MIISHandler
                                 //////////////////////////////
                                 //Try to determine the param value from the querystring or the form values
                                 //////////////////////////////
-                                if (!string.IsNullOrWhiteSpace(_ctx.Request.Params[name]))
+                                var paramVal = _runtime.GetRequestParam(name); //Result (checks qs, form data, cookies and sv, in that order)
+                                if (!string.IsNullOrWhiteSpace(paramVal))
                                 {
-                                    var paramVal = _ctx.Request.Params[name]; //Result (checks qs, form data, cookies and sv, in that order)
-                                    if (!string.IsNullOrWhiteSpace(paramVal))
-                                    {
-                                        res = paramVal; //A value has been found
-                                        _parentFile.CachingEnabled = false; //Disable caching if a param is to be used
-                                    }
+                                    res = paramVal; //A value has been found
+                                    _parentFile.CachingEnabled = false; //Disable caching if a param is to be used
                                 }
                             }
                         }
