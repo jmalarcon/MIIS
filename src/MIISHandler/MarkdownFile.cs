@@ -511,7 +511,7 @@ namespace MIISHandler
         }
 
         //Determines if the page has an special MIME type specified
-        internal string MimeType
+        public string MimeType
         {
             get
             {

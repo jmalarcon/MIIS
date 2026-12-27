@@ -243,5 +243,27 @@ namespace MIIS.Tests
             Assert.Equal(6, r2.RenderedPages.Count);
             Assert.Empty(r2.SkippedPages);
         }
+
+        [Fact]
+        public void NonHtmlMimeType_EmitsMappedExtension_AndCleansUpOnMimeChange()
+        {
+            string feedPath = Path.Combine(_siteDir, "feed.mdh");
+            File.WriteAllText(feedPath, "---\nTemplateName: raw\nMIME: application/atom+xml\n---\n<feed/>");
+
+            BuildResult r1 = RunBuild();
+            Assert.True(r1.Success);
+            Assert.True(File.Exists(Path.Combine(_outDir, "feed.xml")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "feed.html")));
+            Assert.Equal("<feed/>", File.ReadAllText(Path.Combine(_outDir, "feed.xml")));
+
+            // Change MIME to default HTML -> emits feed.html and deletes stale feed.xml
+            File.WriteAllText(feedPath, "---\nTemplateName: raw\n---\n<p>html</p>");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.True(File.Exists(Path.Combine(_outDir, "feed.html")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "feed.xml")));
+            Assert.Contains("feed.xml", r2.DeletedOutputs);
+        }
     }
 }

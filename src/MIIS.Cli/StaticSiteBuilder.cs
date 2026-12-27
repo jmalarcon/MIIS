@@ -141,7 +141,7 @@ namespace MIIS.Cli
                         }
 
                         string html = md.FinalHtml;
-                        string outRel = SiteDiscoverer.GetOutputRelativePath(sourceRoot, pagePath).Replace('\\', '/');
+                        string outRel = SiteDiscoverer.GetOutputRelativePath(sourceRoot, pagePath, md.MimeType).Replace('\\', '/');
                         string outFull = Path.Combine(outputRoot, outRel.Replace('/', Path.DirectorySeparatorChar));
                         string outDir = Path.GetDirectoryName(outFull);
                         if (!string.IsNullOrEmpty(outDir))

@@ -128,7 +128,7 @@ namespace MIIS.Tests
         [Theory]
         [InlineData("index.md", "/", "index.html")]
         [InlineData("liquid.mdh", "/liquid.mdh", "liquid.html")]
-        [InlineData("raw.mdh", "/raw.mdh", "raw.html")]
+        [InlineData("raw.mdh", "/raw.mdh", "raw.txt")]
         [InlineData("customtags.md", "/customtags.md", "customtags.html")]
         [InlineData("customfilters.md", "/customfilters.md", "customfilters.html")]
         [InlineData("if-null-filter.md", "/if-null-filter.md", "if-null-filter.html")]
