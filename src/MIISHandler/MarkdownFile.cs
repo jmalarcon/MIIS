@@ -39,6 +39,7 @@ namespace MIISHandler
         private string _layout;
         private SimpleYAMLParser _FrontMatter;
         private bool? _CachingEnabled = null;    //Should be default to allow for the expression shortcircuit in the CachingEnabled property
+        private bool _isExplicitlyNonCacheable = false;
         private double _CachingTimeOut = 0;
         private bool _isPersistedToCache = false;
         #endregion
@@ -449,9 +450,16 @@ namespace MIISHandler
         public IReadOnlyCollection<string> ProbedFileDependencies => _probedFileDependencies;
 
         /// <summary>
-        /// True when a custom extension or request parameter explicitly disabled caching for this file.
+        /// True when a custom extension (via DisableCache()) or a dynamic request parameter explicitly marked this file non-cacheable.
+        /// Distinct from Web.config MIIS:Caching=false (which only disables IIS runtime output caching).
         /// </summary>
-        public bool IsCacheDisabled => _CachingEnabled == false;
+        public bool IsCacheDisabled => _isExplicitlyNonCacheable;
+
+        internal void MarkNonCacheable()
+        {
+            _isExplicitlyNonCacheable = true;
+            _CachingEnabled = false;
+        }
 
         //This can be used to cache the file using specialized dependencies and not only specific files or folders
         private List<CacheDependency> SpecialDependencies { get; set; }
@@ -673,7 +681,7 @@ namespace MIISHandler
                 AddProbedFileDependency(probed);
 
             if (source.IsCacheDisabled)
-                this.CachingEnabled = false;
+                this.MarkNonCacheable();
         }
 
         /// <summary>
@@ -697,35 +705,6 @@ namespace MIISHandler
                 if (!alreadyPresent)
                     this.SpecialDependencies.Add(cd);
             }
-        }
-
-        //Aux var to keep a unique reference to special dependencies and not reusing the same reference more than one
-        AggregateCacheDependency _aggregateCacheDependency = null;
-
-        //Get the appropriate dependencies to be used for the file cache
-        private CacheDependency GetCacheDependencies()
-        {
-            //Manage and reuse Cache dependencies
-
-            //File dependencies
-            CacheDependency deps = new CacheDependency(this.Dependencies.ToArray());
-
-            //If there are any additional special dependency...
-            if (this.SpecialDependencies != null)
-            {
-                //If a previous aggregate dependence exits, the special dependencies can't be added twice
-                //so create one just the first time (reuse it)
-                if (_aggregateCacheDependency == null)
-                {
-                    _aggregateCacheDependency = new AggregateCacheDependency();
-                    _aggregateCacheDependency.Add(this.SpecialDependencies.ToArray());
-                }
-                //Combine files and folders with the special dependencies
-                _aggregateCacheDependency.Add(deps);
-                deps = _aggregateCacheDependency;
-            }
-
-            return deps;
         }
 
         //Adds the specified content to the cache with the specified key, if it's enabled

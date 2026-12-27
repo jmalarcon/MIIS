@@ -248,7 +248,7 @@ namespace MIISHandler
                                 if (!string.IsNullOrWhiteSpace(paramVal))
                                 {
                                     res = paramVal; //A value has been found
-                                    _parentFile.CachingEnabled = false; //Disable caching if a param is to be used
+                                    _parentFile.MarkNonCacheable(); //Disable caching if a param is to be used
                                 }
                             }
                         }

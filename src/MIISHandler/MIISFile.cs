@@ -305,7 +305,7 @@ namespace MIISHandler
         /// </summary>
         public void DisableCache()
         {
-            _md.CachingEnabled = false;
+            _md.MarkNonCacheable();
         }
 
         /// <summary>
