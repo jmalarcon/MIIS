@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net45</TargetFramework>
+    <AssemblyName>miis-cli</AssemblyName>
+    <RootNamespace>MIIS.Cli</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MIISHandler\MIISHandler.csproj" />
+    <ProjectReference Include="..\Extensions\ParamSources\FilesEnumeratorParam\MIISFilesEnumeratorFMS.csproj" />
+    <ProjectReference Include="..\Extensions\Filters\MIISLiquidFilters\MIISLiquidFilters.csproj" />
+    <ProjectReference Include="..\Extensions\Tags\MIISYouTubeTag\MIISYouTubeTag.csproj" />
+    <ProjectReference Include="..\..\MIISdotliquid\src\DotLiquid\MIISdotliquid.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -31,6 +31,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MIISLiquidFilters", "Extens
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MIISdotliquid", "..\MIISdotliquid\src\DotLiquid\MIISdotliquid.csproj", "{48A66C97-A19F-422A-81B5-6831D17EFF7C}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MIIS.Cli", "MIIS.Cli\MIIS.Cli.csproj", "{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}"
+EndProject
 Global
 	GlobalSection(SharedMSBuildProjectFiles) = preSolution
 		..\IISHelpers\IISHelpers.projitems*{80934ba3-4d14-4dd1-ab2c-6466fce8e791}*SharedItemsImports = 4
@@ -73,6 +75,10 @@ Global
 		{48A66C97-A19F-422A-81B5-6831D17EFF7C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{48A66C97-A19F-422A-81B5-6831D17EFF7C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{48A66C97-A19F-422A-81B5-6831D17EFF7C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C8D4E2A1-7B39-4E51-9A62-3F1B8D04E5C7}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
