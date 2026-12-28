@@ -63,13 +63,15 @@ namespace MIISHandler
         }
 
         /// <summary>
-        /// Current file's name
+        /// Current file's name (in static mode, emits the mapped output extension derived from <c>MIME</c> instead of <c>.md</c>/<c>.mdh</c>).
         /// </summary>
         public string FileName
         {
             get
             {
-                return _md.FileName;
+                return MIISRuntimeContext.Current.IsStaticMode
+                    ? _md.FileNameNoExt + VirtualPathHelper.MapMimeToExtension(_md.MimeType)
+                    : _md.FileName;
             }
         }
 
@@ -117,9 +119,13 @@ namespace MIISHandler
             {
                 if (_url == "")
                 {
-                    string absPath = MIISRuntimeContext.Current.GetAbsolutePath(this.FilePath);
+                    IMIISRuntimeContext runtime = MIISRuntimeContext.Current;
+                    string absPath = runtime.GetAbsolutePath(this.FilePath);
                     //Remove the file name if it's a default one (index.md(h) or default.md(h)
                     _url = Regex.Replace(absPath, @"^(.*\/)(index|default)(\.[^\/]+)$", "$1", RegexOptions.IgnoreCase);
+                    // In static mode, map .md/.mdh to the page's emitted output extension so Liquid links work on static hosts.
+                    if (runtime.IsStaticMode)
+                        _url = VirtualPathHelper.ReplaceMiisExtension(_url, _md.MimeType);
                 }
                 return _url;
             }

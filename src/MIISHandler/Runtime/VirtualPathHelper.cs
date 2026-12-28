@@ -88,6 +88,55 @@ namespace MIISHandler.Runtime
             return NormalizeSegments(prefix, baseBody + rel);
         }
 
+        /// <summary>
+        /// Maps a Front-Matter MIME type to the corresponding static output file extension (with leading dot).
+        /// Single source of truth shared between <c>MIISHandler</c> (Liquid fields in static mode) and <c>MIIS.Cli</c> (output file emission).
+        /// </summary>
+        /// <param name="mimeType">Front-Matter MIME type (e.g. <c>text/html</c>, <c>application/atom+xml</c>, <c>text/plain</c>).</param>
+        /// <returns>Output file extension including leading dot (<c>.html</c>, <c>.xml</c>, <c>.json</c>, or <c>.txt</c>).</returns>
+        public static string MapMimeToExtension(string mimeType)
+        {
+            if (string.IsNullOrWhiteSpace(mimeType))
+                return ".html";
+
+            string m = mimeType.Trim().ToLowerInvariant();
+            if (m.Contains("xml")) return ".xml";
+            if (m.Contains("json")) return ".json";
+            if (m == "text/plain") return ".txt";
+            return ".html";
+        }
+
+        /// <summary>
+        /// Replaces a trailing MIIS source extension (<c>.md</c> or <c>.mdh</c>) on a URL path with the mapped static
+        /// output extension for <paramref name="mimeType"/>, preserving any query string or fragment suffix.
+        /// Directory URLs (such as <c>/</c> or <c>/posts/</c>) are returned unchanged.
+        /// </summary>
+        public static string ReplaceMiisExtension(string url, string mimeType)
+        {
+            if (string.IsNullOrEmpty(url))
+                return url;
+
+            int suffixIdx = url.IndexOfAny(new[] { '?', '#' });
+            string pathPart = suffixIdx >= 0 ? url.Substring(0, suffixIdx) : url;
+            string suffixPart = suffixIdx >= 0 ? url.Substring(suffixIdx) : string.Empty;
+
+            if (pathPart.EndsWith(MarkdownFile.MARKDOWN_DEF_EXT, StringComparison.OrdinalIgnoreCase))
+            {
+                return pathPart.Substring(0, pathPart.Length - MarkdownFile.MARKDOWN_DEF_EXT.Length)
+                    + MapMimeToExtension(mimeType)
+                    + suffixPart;
+            }
+
+            if (pathPart.EndsWith(MarkdownFile.HTML_EXT, StringComparison.OrdinalIgnoreCase))
+            {
+                return pathPart.Substring(0, pathPart.Length - MarkdownFile.HTML_EXT.Length)
+                    + MapMimeToExtension(mimeType)
+                    + suffixPart;
+            }
+
+            return url;
+        }
+
         /// <summary>Resolves <c>.</c> and <c>..</c> path segments while preserving the root prefix and trailing slash.</summary>
         private static string NormalizeSegments(string prefix, string pathBody)
         {

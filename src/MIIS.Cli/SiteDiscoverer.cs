@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using MIISHandler;
+using MIISHandler.Runtime;
 
 namespace MIIS.Cli
 {
@@ -65,7 +66,7 @@ namespace MIIS.Cli
             string rel = GetSiteRelativePath(siteRoot, sourceFilePath);
             string dir = Path.GetDirectoryName(rel) ?? string.Empty;
             string nameNoExt = Path.GetFileNameWithoutExtension(rel);
-            string ext = MapMimeToExtension(mimeType);
+            string ext = VirtualPathHelper.MapMimeToExtension(mimeType);
             return string.IsNullOrEmpty(dir) ? nameNoExt + ext : Path.Combine(dir, nameNoExt + ext);
         }
 
@@ -140,19 +141,6 @@ namespace MIIS.Cli
 
                 WalkForAssets(subDir, templatesRoot, isTemplatesNow, assets);
             }
-        }
-
-        /// <summary>Maps a Front-Matter MIME type to the emitted static file extension.</summary>
-        private static string MapMimeToExtension(string mimeType)
-        {
-            if (string.IsNullOrWhiteSpace(mimeType))
-                return ".html";
-
-            string m = mimeType.Trim().ToLowerInvariant();
-            if (m.Contains("xml")) return ".xml";
-            if (m.Contains("json")) return ".json";
-            if (m == "text/plain") return ".txt";
-            return ".html";
         }
 
         private static string NormalizeDir(string path)

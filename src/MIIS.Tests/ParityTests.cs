@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web;
 using System.Web.Hosting;
 using MIIS.Cli;
@@ -142,7 +143,8 @@ namespace MIIS.Tests
 
         /// <summary>
         /// Renders <paramref name="sourceRel"/> through the in-process ASP.NET IIS host and asserts
-        /// byte-for-byte parity (after line-ending normalization) with the CLI-generated file at <paramref name="outputRel"/>.
+        /// exact parity with the CLI-generated file at <paramref name="outputRel"/>, accounting only
+        /// for intentional static-mode <c>.md</c>/<c>.mdh</c> extension mapping on Liquid URL fields.
         /// </summary>
         [Theory]
         [InlineData("index.md", "/", "index.html")]
@@ -166,8 +168,53 @@ namespace MIIS.Tests
             Assert.True(File.Exists(staticHtmlPath), $"Expected static output file missing: {staticHtmlPath}");
 
             string cliHtml = File.ReadAllText(staticHtmlPath, Encoding.UTF8);
+            string expectedCliHtml = ApplyExpectedStaticExtensionMapping(sourceRel, iisHtml);
 
-            Assert.Equal(NormalizeLineEndings(iisHtml), NormalizeLineEndings(cliHtml));
+            Assert.Equal(NormalizeLineEndings(expectedCliHtml), NormalizeLineEndings(cliHtml));
+        }
+
+        /// <summary>
+        /// Verifies that in IIS mode <c>well-known-fields.md</c> still emits raw <c>.md</c> extensions
+        /// for <c>{{url}}</c>, <c>{{filename}}</c>, and <c>{{fileext}}</c>, while static mode maps them to <c>.html</c>.
+        /// </summary>
+        [Fact]
+        public void WellKnownFields_EmitsMdInIisMode_AndMappedHtmlInStaticMode()
+        {
+            string iisHtml = _fixture.IisHost.RenderRequest("well-known-fields.md", "/well-known-fields.md");
+            string cliHtml = File.ReadAllText(Path.Combine(_fixture.StaticOutDir, "well-known-fields.html"), Encoding.UTF8);
+
+            Assert.Contains("<code>well-known-fields.md</code>", iisHtml);
+            Assert.Contains("<code>.md</code>", iisHtml);
+            Assert.Contains("<code>/well-known-fields.md</code>", iisHtml);
+
+            Assert.Contains("<code>well-known-fields.html</code>", cliHtml);
+            Assert.Contains("<code>.html</code>", cliHtml);
+            Assert.Contains("<code>/well-known-fields.html</code>", cliHtml);
+        }
+
+        /// <summary>
+        /// Applies the exact expected static-mode Liquid URL extension mappings for the two fixture pages
+        /// that render <c>{{url}}</c> or <c>{{post.URL}}</c>, asserting that IIS output actually emitted the raw source extensions.
+        /// </summary>
+        private static string ApplyExpectedStaticExtensionMapping(string sourceRel, string iisHtml)
+        {
+            if (string.Equals(sourceRel, "insertfiles/fpf.md", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Contains("Current URL relative to the root: /insertfiles/fpf.md", iisHtml);
+                return iisHtml.Replace(
+                    "Current URL relative to the root: /insertfiles/fpf.md",
+                    "Current URL relative to the root: /insertfiles/fpf.html");
+            }
+
+            if (string.Equals(sourceRel, "posts/index.md", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Contains("href=\"/posts/cli-ref-add.md\"", iisHtml);
+                string mapped = Regex.Replace(iisHtml, @"href=""(/posts/[^""]+)\.md""", "href=\"$1.html\"");
+                mapped = mapped.Replace("href=\"/posts/atom.mdh\"", "href=\"/posts/atom.xml\"");
+                return mapped;
+            }
+
+            return iisHtml;
         }
 
         private static string NormalizeLineEndings(string s)

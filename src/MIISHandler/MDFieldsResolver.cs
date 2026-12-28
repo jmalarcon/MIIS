@@ -60,13 +60,17 @@ namespace MIISHandler
                     res = _parentFile.Excerpt;
                     break;
                 case "filename":
-					res = _parentFile.FileName;
+					res = _runtime.IsStaticMode
+                        ? _parentFile.FileNameNoExt + VirtualPathHelper.MapMimeToExtension(_parentFile.MimeType)
+                        : _parentFile.FileName;
 					break;
                 case "filenamenoext":
                     res = _parentFile.FileNameNoExt;
                     break;
                 case "fileext":
-                    res = _parentFile.FileExt;
+                    res = _runtime.IsStaticMode
+                        ? VirtualPathHelper.MapMimeToExtension(_parentFile.MimeType)
+                        : _parentFile.FileExt;
                     break;
                 case "dir":
                     res = _mdProxy.Dir;
@@ -106,7 +110,9 @@ namespace MIISHandler
                     res = DateTime.Now.ToString("hh:mm:ss tt");
 					break;
                 case "url":
-                    res = _runtime.CurrentRequestRawUrl;
+                    res = _runtime.IsStaticMode
+                        ? VirtualPathHelper.ReplaceMiisExtension(_runtime.CurrentRequestRawUrl, _parentFile.MimeType)
+                        : _runtime.CurrentRequestRawUrl;
 					break;
                 case "urlnoext":
                     res = IOHelper.RemoveFileExtension(_runtime.CurrentRequestRawUrl);
