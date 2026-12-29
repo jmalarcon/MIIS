@@ -57,10 +57,12 @@ namespace MIISHandler.FMSources
             catch { }
 
             string cacheKey = folderPath + "_categs" + "_" + topOnly + "_" + includeDefFiles;
-            //Check if tags are already cached
+            string namesCacheKey = cacheKey + "_names";
+            //Check if categories are already cached
             var categs = MIISRuntimeContext.Current.CacheGet(cacheKey);
+            var categNames = MIISRuntimeContext.Current.CacheGet(namesCacheKey) as List<string>;
 
-            if (categs == null)    //Get tags from disk
+            if (categs == null)    //Get categories from disk
             {
                 //Get al files in the folder (and subfolders if indicated), without specific ordering (we don't need it and it'll save some processing time)
                 IEnumerable<MarkdownFile> allFiles = FilesEnumeratorHelper.GetAllFilesFromFolder(folderPath, topOnly, includeDefFiles);
@@ -74,6 +76,8 @@ namespace MIISHandler.FMSources
                 {
                     hCategs.UnionWith(mf.Categories);
                 }
+
+                categNames = hCategs.ToList();
 
                 //Get the number of files in each category
                 categs = (from c in hCategs
@@ -89,15 +93,17 @@ namespace MIISHandler.FMSources
                 FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, allFiles, topOnly, includeDefFiles);
 
                 //Add categories to cache depending on the folder and the time until the next published file
-                FilesEnumeratorHelper.AddFileListToCache(folderPath, cacheKey,
-                                                   FilesEnumeratorHelper.NumSecondsToNextFilePubDate(allFiles),
-                                                   categs, topOnly);
+                double nextPubSecs = FilesEnumeratorHelper.NumSecondsToNextFilePubDate(allFiles);
+                FilesEnumeratorHelper.AddFileListToCache(folderPath, cacheKey, nextPubSecs, categs, topOnly);
+                FilesEnumeratorHelper.AddFileListToCache(folderPath, namesCacheKey, nextPubSecs, categNames, topOnly);
             }
             else
             {
                 // Still record the folder dependency on cache hits so incremental static builds track this page's dependency.
                 FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, null, topOnly, includeDefFiles);
             }
+
+            currentFile?.RecordCategories(folderPath, topOnly, includeDefFiles, categNames);
 
             return categs;
 

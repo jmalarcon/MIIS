@@ -455,6 +455,21 @@ namespace MIISHandler
         /// </summary>
         public bool IsCacheDisabled => _isExplicitlyNonCacheable;
 
+        /// <summary>Pagination metadata recorded if <c>PaginatorForFolder</c> executed while rendering this page.</summary>
+        public PaginatorMetadata DetectedPaginator { get; internal set; }
+
+        /// <summary>Folder query metadata recorded if <c>FilesFromFolder</c> executed while rendering this page.</summary>
+        public FolderQueryMetadata DetectedFilesFolder { get; internal set; }
+
+        /// <summary><c>true</c> if this page evaluated <c>FilesFromFolder</c> during rendering.</summary>
+        public bool UsesFilesFromFolder => DetectedFilesFolder != null;
+
+        /// <summary>Tag taxonomy metadata recorded if <c>TagsFromFolder</c> executed while rendering this page.</summary>
+        public TaxonomyMetadata DetectedTags { get; internal set; }
+
+        /// <summary>Category taxonomy metadata recorded if <c>CategsFromFolder</c> executed while rendering this page.</summary>
+        public TaxonomyMetadata DetectedCategories { get; internal set; }
+
         /// <summary>
         /// Explicitly marks this file as non-cacheable (called by <see cref="MIISFile.DisableCache"/> or dynamic request params),
         /// distinct from <c>MIIS:Caching=false</c> in <c>Web.config</c> so incremental CLI builds only re-render truly dynamic pages.

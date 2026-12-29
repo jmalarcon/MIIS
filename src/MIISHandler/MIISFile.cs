@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -330,6 +331,34 @@ namespace MIISHandler
         public void AddFolderDependency(string folderPath, bool topOnly, bool includeDefaultFiles = false)
         {
             _md.AddFolderDependency(folderPath, topOnly, includeDefaultFiles);
+        }
+
+        /// <summary>Records pagination metadata emitted by <c>PaginatorForFolder</c> for automatic static pagination.</summary>
+        public void RecordPaginator(string folderPath, bool topOnly, bool includeDefaultFiles, int pageSize, int totalPages)
+        {
+            if (_md.DetectedPaginator == null && !string.IsNullOrWhiteSpace(folderPath))
+                _md.DetectedPaginator = new PaginatorMetadata(folderPath, topOnly, includeDefaultFiles, pageSize, totalPages);
+        }
+
+        /// <summary>Records folder query metadata emitted by <c>FilesFromFolder</c> for automatic static taxonomy generation.</summary>
+        public void RecordFilesFolder(string folderPath, bool topOnly, bool includeDefaultFiles)
+        {
+            if (_md.DetectedFilesFolder == null && !string.IsNullOrWhiteSpace(folderPath))
+                _md.DetectedFilesFolder = new FolderQueryMetadata(folderPath, topOnly, includeDefaultFiles);
+        }
+
+        /// <summary>Records distinct tag names emitted by <c>TagsFromFolder</c> for automatic static tag page generation.</summary>
+        public void RecordTags(string folderPath, bool topOnly, bool includeDefaultFiles, IEnumerable<string> tags)
+        {
+            if (_md.DetectedTags == null && !string.IsNullOrWhiteSpace(folderPath))
+                _md.DetectedTags = new TaxonomyMetadata(folderPath, topOnly, includeDefaultFiles, tags);
+        }
+
+        /// <summary>Records distinct category names emitted by <c>CategsFromFolder</c> for automatic static category page generation.</summary>
+        public void RecordCategories(string folderPath, bool topOnly, bool includeDefaultFiles, IEnumerable<string> categories)
+        {
+            if (_md.DetectedCategories == null && !string.IsNullOrWhiteSpace(folderPath))
+                _md.DetectedCategories = new TaxonomyMetadata(folderPath, topOnly, includeDefaultFiles, categories);
         }
 
         /// <summary>

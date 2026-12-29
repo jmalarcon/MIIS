@@ -35,6 +35,12 @@ namespace MIISHandler.Runtime
         /// <summary>Local path component of the current request/page (without query string), used as base for relative URL resolution.</summary>
         string CurrentRequestLocalPath { get; }
 
+        /// <summary>
+        /// Virtual directory URL (always ending with <c>/</c>, e.g. <c>/posts/</c>) of the underlying source page,
+        /// even when serving a rewritten or static variant URL such as <c>/posts/tag/dotnet.html</c> or <c>/posts/page/2.html</c>.
+        /// </summary>
+        string CurrentPageDirectoryUrl { get; }
+
         /// <summary>Raw query string (including leading <c>?</c> if non-empty) used for query-string cache-key suffixes.</summary>
         string QueryStringRaw { get; }
 

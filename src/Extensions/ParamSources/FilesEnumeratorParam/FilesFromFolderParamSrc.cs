@@ -82,25 +82,32 @@ namespace MIISHandler.FMSources
 
             //File caching dependencies
             FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, allFiles, topOnly, includeDefFiles);
+            currentFile?.RecordFilesFolder(folderPath, topOnly, includeDefFiles);
 
             //Filter only those that are published
             IEnumerable<MIISFile> publishedFilesProxies = FilesEnumeratorHelper.OnlyPublished(allFiles);
             int numPublishedFiles = publishedFilesProxies.Count();
 
-            //Filter by tag or category from QueryString params
+            //Filter by tag or category from QueryString params (matches exact value or URL slug for IIS Rewrite & static mode parity)
             NameValueCollection qs = MIISRuntimeContext.Current.QueryString;
             if (qs != null && !string.IsNullOrWhiteSpace(qs["tag"]))  //More specific, takes precedence
             {
-                string tag = qs["tag"].ToLowerInvariant();
+                string tag = qs["tag"].Trim().ToLowerInvariant();
+                string tagSlug = SlugHelper.Slugify(tag);
                 publishedFilesProxies = from file in publishedFilesProxies
-                                        where file.Tags.Contains<string>(tag)
+                                        where file.Tags.Any(t =>
+                                            string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)
+                                            || string.Equals(SlugHelper.Slugify(t), tagSlug, StringComparison.OrdinalIgnoreCase))
                                         select file;
             }
             else if (qs != null && !string.IsNullOrWhiteSpace(qs["categ"]))
             {
-                string categ = qs["categ"].ToLowerInvariant();
+                string categ = qs["categ"].Trim().ToLowerInvariant();
+                string categSlug = SlugHelper.Slugify(categ);
                 publishedFilesProxies = from file in publishedFilesProxies
-                                        where file.Categories.Contains<string>(categ)
+                                        where file.Categories.Any(c =>
+                                            string.Equals(c, categ, StringComparison.OrdinalIgnoreCase)
+                                            || string.Equals(SlugHelper.Slugify(c), categSlug, StringComparison.OrdinalIgnoreCase))
                                         select file;
             }
 

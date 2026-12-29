@@ -60,8 +60,23 @@ namespace MIISHandler.FMSources
                 _ = int.TryParse(valPageSize.ToString(), out PageSize);
             }
 
+            //Resolve optional route template from Front-Matter or Web.config (MIIS:StaticPageRoute / StaticPageRoute)
+            string pageRoute = currentFile["StaticPageRoute"]?.ToString();
+            string baseDirUrl = currentFile?.Dir ?? MIISRuntimeContext.Current.CurrentPageDirectoryUrl;
+
             //Define the paginator object
-            return new Paginator(currentFiles, page, PageSize);
+            var paginator = new Paginator(currentFiles, page, PageSize, baseDirUrl, pageRoute);
+
+            //Record pagination metadata so CLI static builds can automatically emit page/1.html..page/N.html
+            if (parameters.Length > 0 && currentFile != null)
+            {
+                string folderPath = FilesEnumeratorHelper.GetFolderAbsPathFromName(parameters[0], currentFile.FilePath);
+                bool topOnly = parameters.Length > 1 ? FilesEnumeratorHelper.IsTruthy(parameters[1].ToLowerInvariant()) : true;
+                bool includeDefFiles = parameters.Length > 2 && FilesEnumeratorHelper.IsTruthy(parameters[2].ToLowerInvariant());
+                currentFile.RecordPaginator(folderPath, topOnly, includeDefFiles, paginator.PerPage, paginator.TotalPages);
+            }
+
+            return paginator;
         }
     }
 }

@@ -52,6 +52,10 @@ namespace MIISHandler.Runtime
         public string CurrentRequestLocalPath => HttpContext.Current.Request.Url.LocalPath;
 
         /// <inheritdoc />
+        public string CurrentPageDirectoryUrl =>
+            VirtualPathUtility.GetDirectory(VirtualPathUtility.ToAbsolute(HttpContext.Current.Request.FilePath));
+
+        /// <inheritdoc />
         public string QueryStringRaw => HttpContext.Current.Request.Url.Query;
 
         /// <inheritdoc />

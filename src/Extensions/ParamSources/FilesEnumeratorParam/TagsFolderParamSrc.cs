@@ -57,8 +57,10 @@ namespace MIISHandler.FMSources
             catch { }
 
             string cacheKey = folderPath + "_tags" + "_" + topOnly + "_" + includeDefFiles;
+            string namesCacheKey = cacheKey + "_names";
             //Check if tags are already cached
             var tags = MIISRuntimeContext.Current.CacheGet(cacheKey);
+            var tagNames = MIISRuntimeContext.Current.CacheGet(namesCacheKey) as List<string>;
 
             if (tags == null)    //Get tags from disk
             {
@@ -75,6 +77,8 @@ namespace MIISHandler.FMSources
                     hTags.UnionWith(mf.Tags);
                 }
 
+                tagNames = hTags.ToList();
+
                 //Get the number of files in each tag
                 tags = (from t in hTags
                          select new
@@ -89,15 +93,17 @@ namespace MIISHandler.FMSources
                 FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, allFiles, topOnly, includeDefFiles);
 
                 //Add tags to cache depending on the folder and the time until the next published file
-                FilesEnumeratorHelper.AddFileListToCache(folderPath, cacheKey,
-                                                   FilesEnumeratorHelper.NumSecondsToNextFilePubDate(allFiles), 
-                                                   tags, topOnly);
+                double nextPubSecs = FilesEnumeratorHelper.NumSecondsToNextFilePubDate(allFiles);
+                FilesEnumeratorHelper.AddFileListToCache(folderPath, cacheKey, nextPubSecs, tags, topOnly);
+                FilesEnumeratorHelper.AddFileListToCache(folderPath, namesCacheKey, nextPubSecs, tagNames, topOnly);
             }
             else
             {
                 // Still record the folder dependency on cache hits so incremental static builds track this page's dependency.
                 FilesEnumeratorHelper.AddFileCacheDependencies(currentFile, folderPath, null, topOnly, includeDefFiles);
             }
+
+            currentFile?.RecordTags(folderPath, topOnly, includeDefFiles, tagNames);
 
             return tags;
 

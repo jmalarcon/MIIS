@@ -105,6 +105,12 @@ namespace MIISHandler.Runtime
         public string CurrentRequestRawUrl => _currentRawUrl;
         /// <inheritdoc />
         public string CurrentRequestLocalPath => _currentLocalPath;
+
+        /// <inheritdoc />
+        public string CurrentPageDirectoryUrl =>
+            _currentPageFilePath != null
+                ? VirtualPathHelper.GetDirectory(GetAbsolutePath(_currentPageFilePath))
+                : VirtualPathHelper.GetDirectory(_currentLocalPath ?? _basePath);
         /// <inheritdoc />
         public string QueryStringRaw => _queryStringRaw;
         /// <inheritdoc />

@@ -3,29 +3,54 @@ using System.Linq;
 using System.Collections.Generic;
 using DotLiquid;
 using MIISHandler;
+using MIISHandler.Runtime;
 
 namespace MIISFilesEnumeratorFMS
 {
+    /// <summary>
+    /// DotLiquid <see cref="Drop"/> exposing paginated file slices, page counts, and unified IIS+CLI
+    /// flat-file pagination URLs (e.g. <c>/posts/page/2.html</c>).
+    /// </summary>
     public class Paginator : Drop
     {
-        //Constructor. Takes an IEnumerable list of MIISFiles and sets all the properties
+        /// <summary>Default flat-file pagination route pattern relative to the current page's directory.</summary>
+        public const string DefaultPageUrlFormat = "page/{page}.html";
+
+        private readonly string _baseDirUrl;
+
+        /// <summary>Initializes a paginator with the default page URL route (<c>page/{page}.html</c>).</summary>
         public Paginator(IEnumerable<MIISFile> allFiles, int currentPage, int pageSize)
+            : this(allFiles, currentPage, pageSize, "/", DefaultPageUrlFormat)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a paginator with explicit base directory URL and route template for clean flat-file links
+        /// that work identically in IIS (via URL Rewrite) and CLI static output.
+        /// </summary>
+        /// <param name="allFiles">All matching published files in display order.</param>
+        /// <param name="currentPage">1-based page number to slice.</param>
+        /// <param name="pageSize">Items per page (defaults to 10 when 0).</param>
+        /// <param name="baseDirUrl">Virtual directory URL of the paginated page (e.g. <c>/posts/</c>).</param>
+        /// <param name="pageUrlFormat">Route pattern containing <c>{page}</c> (defaults to <c>page/{page}.html</c>).</param>
+        public Paginator(IEnumerable<MIISFile> allFiles, int currentPage, int pageSize, string baseDirUrl, string pageUrlFormat)
         {
             if (pageSize == 0) pageSize = 10;
             this.PerPage = pageSize < 0 ? Math.Abs(pageSize) : pageSize;
+            _baseDirUrl = VirtualPathHelper.AppendTrailingSlash(string.IsNullOrWhiteSpace(baseDirUrl) ? "/" : baseDirUrl);
+            this.PageUrlFormat = string.IsNullOrWhiteSpace(pageUrlFormat) ? DefaultPageUrlFormat : pageUrlFormat.Trim().TrimStart('/');
+
             //Number of files
             this.TotalFiles = allFiles.Count();
             //Number of pages
-            this.TotalPages = (this.TotalFiles / pageSize) + ((this.TotalFiles % pageSize == 0) ? 0 : 1);
+            this.TotalPages = (this.TotalFiles / this.PerPage) + ((this.TotalFiles % this.PerPage == 0) ? 0 : 1);
             //Current page
             if (currentPage <= 0 || currentPage > this.TotalPages)
                 throw new Renderer.NotFoundException("Page out of range");
 
             this.Page = currentPage;
-            //currentPage = (currentPage <= 0) ? 1 : currentPage;
-            //this.Page = (currentPage > this.TotalPages) ? this.TotalPages : currentPage;
 
-            //Reutn ronly the files that belong to the current pagination page
+            //Return only the files that belong to the current pagination page
             this.Files = allFiles.Skip((this.Page - 1) * this.PerPage).Take(this.PerPage).ToList<MIISFile>();
         }
 
@@ -47,6 +72,9 @@ namespace MIISFilesEnumeratorFMS
         
         //The number of the current page
         public int Page { get; private set; }
+
+        /// <summary>Route template relative to the page's folder (e.g. <c>page/{page}.html</c>).</summary>
+        public string PageUrlFormat { get; private set; }
         
         //The number of the previous page, or null if no previous page exists
         public int? PreviousPage
@@ -55,21 +83,44 @@ namespace MIISFilesEnumeratorFMS
             {
                 if (this.Page == 1)
                     return null;
-                //else
                 return this.Page - 1;
             }
         }
-        //The number of the next page, or null if no previous page exists
+
+        //The number of the next page, or null if no next page exists
         public int? NextPage
         {
             get
             {
                 if (this.Page == this.TotalPages)
                     return null;
-                //else
                 return this.Page + 1;
             }
         }
 
+        /// <summary>Clean flat-file URL for the previous page (e.g. <c>/posts/page/1.html</c>), or <c>null</c> on page 1.</summary>
+        public string PreviousPageUrl => this.PreviousPage.HasValue ? GetPageUrl(this.PreviousPage.Value) : null;
+
+        /// <summary>Clean flat-file URL for the next page (e.g. <c>/posts/page/2.html</c>), or <c>null</c> on the last page.</summary>
+        public string NextPageUrl => this.NextPage.HasValue ? GetPageUrl(this.NextPage.Value) : null;
+
+        /// <summary>Ordered list of flat-file URLs for pages <c>1..TotalPages</c> for Liquid pagination bars.</summary>
+        public List<string> PageUrls
+        {
+            get
+            {
+                var urls = new List<string>(this.TotalPages);
+                for (int i = 1; i <= this.TotalPages; i++)
+                    urls.Add(GetPageUrl(i));
+                return urls;
+            }
+        }
+
+        /// <summary>Builds the flat-file URL for a specific 1-based <paramref name="pageNumber"/> (e.g. <c>/posts/page/2.html</c>).</summary>
+        public string GetPageUrl(int pageNumber)
+        {
+            string rel = this.PageUrlFormat.Replace("{page}", pageNumber.ToString());
+            return VirtualPathHelper.Combine(_baseDirUrl, rel);
+        }
     }
 }

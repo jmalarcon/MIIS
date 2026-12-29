@@ -80,6 +80,8 @@
     <Compile Include="Runtime\HttpMIISRuntimeContext.cs" />
     <Compile Include="Runtime\IMIISRuntimeContext.cs" />
     <Compile Include="Runtime\MIISRuntimeContext.cs" />
+    <Compile Include="Runtime\PageVariantMetadata.cs" />
+    <Compile Include="Runtime\SlugHelper.cs" />
     <Compile Include="Runtime\StaticMIISRuntimeContext.cs" />
     <Compile Include="Runtime\VirtualPathHelper.cs" />
     <Compile Include="Runtime\WebConfigHierarchy.cs" />
