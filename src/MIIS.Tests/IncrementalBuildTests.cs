@@ -283,5 +283,168 @@ namespace MIIS.Tests
             Assert.False(File.Exists(Path.Combine(_outDir, "feed.xml")));
             Assert.Contains("feed.xml", r2.DeletedOutputs);
         }
+
+        /// <summary>
+        /// Creates a dedicated <c>blog/</c> folder configured with <c>!!RelatedPosts ./ 3</c> and posts spanning
+        /// distinct tags and categories to exercise taxonomy-scoped incremental invalidation.
+        /// </summary>
+        private string CreateRelatedBlogFolder()
+        {
+            string blogDir = Path.Combine(_siteDir, "blog");
+            Directory.CreateDirectory(blogDir);
+
+            File.WriteAllText(Path.Combine(_siteDir, "Templates", "basic", "blogpost.html"),
+                "<html><body><article>{{content}}</article><section class=\"rel\">{% for r in related %}[{{r.title}}]{% endfor %}</section></body></html>");
+
+            File.WriteAllText(Path.Combine(blogDir, "Web.config"), @"<?xml version=""1.0""?>
+<configuration>
+  <appSettings>
+    <add key=""MIIS:Layout"" value=""blogpost.html"" />
+    <add key=""MIIS:related"" value=""!!RelatedPosts ./ 3"" />
+  </appSettings>
+</configuration>");
+
+            File.WriteAllText(Path.Combine(blogDir, "post-a.md"),
+                "---\ntitle: Post A\ndate: 2024-01-10\ntags: [alpha]\ncategories: [cat1]\n---\nAlpha body");
+            File.WriteAllText(Path.Combine(blogDir, "post-cat1.md"),
+                "---\ntitle: Post Cat1\ndate: 2024-01-05\ntags: [gamma]\ncategories: [cat1]\n---\nCat1 body");
+            File.WriteAllText(Path.Combine(blogDir, "post-b.md"),
+                "---\ntitle: Post B\ndate: 2024-01-08\ntags: [beta]\ncategories: [cat2]\n---\nBeta body");
+            File.WriteAllText(Path.Combine(blogDir, "post-none.md"),
+                "---\ntitle: Post None\ndate: 2024-01-02\n---\nNo taxonomy body");
+
+            return blogDir;
+        }
+
+        /// <summary>
+        /// Verifies that adding, editing, and deleting posts in a folder using <c>!!RelatedPosts</c> only regenerates
+        /// posts sharing a matching tag or category, while skipping posts with unrelated taxonomies or no taxonomy.
+        /// </summary>
+        [Fact]
+        public void RelatedPosts_AddEditDeletePost_RebuildsOnlyMatchingTaxonomy_SkipsUnrelated()
+        {
+            string blogDir = CreateRelatedBlogFolder();
+
+            BuildResult r1 = RunBuild();
+            Assert.True(r1.Success);
+
+            // 1. Add a post sharing tag [alpha] only (unrelated category [cat3])
+            string postA2 = Path.Combine(blogDir, "post-a2.md");
+            File.WriteAllText(postA2,
+                "---\ntitle: Alpha 2\ndate: 2024-02-01\ntags: [alpha]\ncategories: [cat3]\n---\nNew alpha post");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Contains("blog/post-a2.md", r2.RenderedPages);
+            Assert.Contains("blog/post-a.md", r2.RenderedPages);
+            Assert.DoesNotContain("blog/post-cat1.md", r2.RenderedPages);
+            Assert.DoesNotContain("blog/post-b.md", r2.RenderedPages);
+            Assert.DoesNotContain("blog/post-none.md", r2.RenderedPages);
+            Assert.Contains("blog/post-cat1.md", r2.SkippedPages);
+            Assert.Contains("blog/post-b.md", r2.SkippedPages);
+            Assert.Contains("blog/post-none.md", r2.SkippedPages);
+            Assert.Contains("[Alpha 2]", File.ReadAllText(Path.Combine(_outDir, "blog", "post-a.html")));
+
+            // 2. Edit post-a2.md to also share category [cat1]: post-a and post-cat1 rebuild; post-b and post-none skip.
+            File.WriteAllText(postA2,
+                "---\ntitle: Alpha 2 Edited\ndate: 2024-02-01\ntags: [alpha]\ncategories: [cat1]\n---\nEdited alpha post");
+
+            BuildResult r3 = RunBuild();
+            Assert.True(r3.Success);
+            Assert.Contains("blog/post-a2.md", r3.RenderedPages);
+            Assert.Contains("blog/post-a.md", r3.RenderedPages);
+            Assert.Contains("blog/post-cat1.md", r3.RenderedPages);
+            Assert.DoesNotContain("blog/post-b.md", r3.RenderedPages);
+            Assert.DoesNotContain("blog/post-none.md", r3.RenderedPages);
+            Assert.Contains("[Alpha 2 Edited]", File.ReadAllText(Path.Combine(_outDir, "blog", "post-cat1.html")));
+
+            // 3. Delete post-a2.md: post-a and post-cat1 rebuild and stale output is deleted; post-b and post-none skip.
+            File.Delete(postA2);
+
+            BuildResult r4 = RunBuild();
+            Assert.True(r4.Success);
+            Assert.Contains("blog/post-a.md", r4.RenderedPages);
+            Assert.Contains("blog/post-cat1.md", r4.RenderedPages);
+            Assert.DoesNotContain("blog/post-b.md", r4.RenderedPages);
+            Assert.DoesNotContain("blog/post-none.md", r4.RenderedPages);
+            Assert.Contains("blog/post-a2.html", r4.DeletedOutputs);
+            Assert.DoesNotContain("[Alpha 2 Edited]", File.ReadAllText(Path.Combine(_outDir, "blog", "post-a.html")));
+        }
+
+        /// <summary>
+        /// Verifies that a future-dated post records <c>nextFuturePublishUtc</c> in <c>.miis-cache.json</c>
+        /// only on posts whose <c>!!RelatedPosts</c> taxonomy matches it, and that reaching or transitioning past
+        /// the publish date rebuilds only matching posts while skipping unrelated ones.
+        /// </summary>
+        [Fact]
+        public void RelatedPosts_FutureDatedPost_ScopesNextFuturePublishUtcAndPublishTransitionToMatchingPosts()
+        {
+            string blogDir = CreateRelatedBlogFolder();
+            string futurePath = Path.Combine(blogDir, "post-future.md");
+            File.WriteAllText(futurePath,
+                "---\ntitle: Future Alpha\ndate: 2099-06-15\ntags: [alpha]\ncategories: [cat3]\n---\nScheduled");
+
+            BuildResult r1 = RunBuild();
+            Assert.True(r1.Success);
+            Assert.False(File.Exists(Path.Combine(_outDir, "blog", "post-future.html")));
+
+            string manifestPath = Path.Combine(_outDir, ".miis-cache.json");
+            BuildManifest manifest = BuildManifest.Load(manifestPath);
+            Assert.NotNull(manifest);
+            Assert.Equal(BuildManifest.CurrentVersion, manifest.Version);
+
+            PageManifestEntry postAEntry = manifest.Pages.Find(p => p.SourceRelativePath == "blog/post-a.md");
+            PageManifestEntry postBEntry = manifest.Pages.Find(p => p.SourceRelativePath == "blog/post-b.md");
+            Assert.NotNull(postAEntry);
+            Assert.NotNull(postBEntry);
+            Assert.Single(postAEntry.FolderDependencies);
+            Assert.Single(postBEntry.FolderDependencies);
+
+            // Matching post-a tracks the future publish timestamp; unrelated post-b does not.
+            Assert.False(string.IsNullOrEmpty(postAEntry.FolderDependencies[0].NextFuturePublishUtc));
+            Assert.True(string.IsNullOrEmpty(postBEntry.FolderDependencies[0].NextFuturePublishUtc));
+
+            // Backdate post-a's recorded nextFuturePublishUtc to simulate clock passing the scheduled threshold.
+            postAEntry.FolderDependencies[0].NextFuturePublishUtc = "2000-01-01T00:00:00.0000000Z";
+            manifest.Save(manifestPath);
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Contains("blog/post-a.md", r2.RenderedPages);
+            Assert.DoesNotContain("blog/post-b.md", r2.RenderedPages);
+
+            // Now transition the future post to a published past date: post-future and post-a rebuild; post-b skips.
+            File.WriteAllText(futurePath,
+                "---\ntitle: Future Alpha\ndate: 2024-06-15\ntags: [alpha]\ncategories: [cat3]\n---\nNow live");
+
+            BuildResult r3 = RunBuild();
+            Assert.True(r3.Success);
+            Assert.Contains("blog/post-future.md", r3.RenderedPages);
+            Assert.Contains("blog/post-a.md", r3.RenderedPages);
+            Assert.DoesNotContain("blog/post-b.md", r3.RenderedPages);
+            Assert.True(File.Exists(Path.Combine(_outDir, "blog", "post-future.html")));
+            Assert.Contains("[Future Alpha]", File.ReadAllText(Path.Combine(_outDir, "blog", "post-a.html")));
+        }
+
+        /// <summary>Verifies that a legacy schema v2 <c>.miis-cache.json</c> forces a clean full rebuild and upgrades the manifest to v3.</summary>
+        [Fact]
+        public void LegacyManifestV2_TriggersFullRebuild_AndWritesSchemaV3()
+        {
+            BuildResult r1 = RunBuild();
+            Assert.True(r1.Success);
+
+            string manifestPath = Path.Combine(_outDir, ".miis-cache.json");
+            string json = File.ReadAllText(manifestPath);
+            Assert.Contains("\"version\":3", json);
+
+            // Downgrade version to 2 to simulate a pre-RelatedPosts manifest
+            File.WriteAllText(manifestPath, json.Replace("\"version\":3", "\"version\":2"));
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.Equal(r1.RenderedPages.Count, r2.RenderedPages.Count);
+            Assert.Empty(r2.SkippedPages);
+            Assert.Contains("\"version\":3", File.ReadAllText(manifestPath));
+        }
     }
 }

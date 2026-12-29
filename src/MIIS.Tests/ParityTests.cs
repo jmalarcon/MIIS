@@ -161,6 +161,7 @@ namespace MIIS.Tests
         [InlineData("frontmatter-tests/fm-newline-windows.md", "/frontmatter-tests/fm-newline-windows.md", "frontmatter-tests/fm-newline-windows.html")]
         [InlineData("posts/index.md", "/posts/", "posts/index.html")]
         [InlineData("posts/cli-ref-add.md", "/posts/cli-ref-add.md", "posts/cli-ref-add.html")]
+        [InlineData("posts/dotnet-Commands.md", "/posts/dotnet-Commands.md", "posts/dotnet-Commands.html")]
         public void CliStaticHtml_MatchesIisRenderedHtml_Exactly(string sourceRel, string requestVirtualPath, string outputRel)
         {
             string iisHtml = _fixture.IisHost.RenderRequest(sourceRel, requestVirtualPath);
@@ -213,7 +214,31 @@ namespace MIIS.Tests
         }
 
         /// <summary>
-        /// Applies the exact expected static-mode Liquid URL extension mappings for the two fixture pages
+        /// Verifies that <c>!!RelatedPosts</c> in <c>src/Tests/posts/Web.config</c> renders related post links
+        /// in both IIS and CLI modes, excludes the current post itself, respects <c>maxCount=5</c>,
+        /// and omits the related-posts block on pages without tags or categories (<c>posts/index.md</c>).
+        /// </summary>
+        [Fact]
+        public void RelatedPosts_RenderedInBothIisAndCli_ExcludesSelfAndRespectsMaxCount()
+        {
+            string iisAdd = _fixture.IisHost.RenderRequest("posts/cli-ref-add.md", "/posts/cli-ref-add.md");
+            string cliAdd = File.ReadAllText(Path.Combine(_fixture.StaticOutDir, "posts", "cli-ref-add.html"), Encoding.UTF8);
+
+            Assert.Contains("<h2>Related posts:</h2>", iisAdd);
+            Assert.Contains("<h2>Related posts:</h2>", cliAdd);
+            Assert.DoesNotContain("href=\"/posts/cli-ref-add.md\"", iisAdd);
+            Assert.DoesNotContain("href=\"/posts/cli-ref-add.html\"", cliAdd);
+
+            int cliLinkCount = Regex.Matches(cliAdd, @"class=""related-posts__post-wrap""").Count;
+            Assert.InRange(cliLinkCount, 1, 5);
+
+            // posts/index.md has no tags or categories, so !!RelatedPosts returns empty and hides the block.
+            string cliIndex = File.ReadAllText(Path.Combine(_fixture.StaticOutDir, "posts", "index.html"), Encoding.UTF8);
+            Assert.DoesNotContain("<h2>Related posts:</h2>", cliIndex);
+        }
+
+        /// <summary>
+        /// Applies the exact expected static-mode Liquid URL extension mappings for fixture pages
         /// that render <c>{{url}}</c> or <c>{{post.URL}}</c>, asserting that IIS output actually emitted the raw source extensions.
         /// </summary>
         private static string ApplyExpectedStaticExtensionMapping(string sourceRel, string iisHtml)
@@ -232,6 +257,13 @@ namespace MIIS.Tests
                 string mapped = Regex.Replace(iisHtml, @"href=""(/posts/[^""]+)\.md""", "href=\"$1.html\"");
                 mapped = mapped.Replace("href=\"/posts/atom.mdh\"", "href=\"/posts/atom.xml\"");
                 return mapped;
+            }
+
+            if (string.Equals(sourceRel, "posts/cli-ref-add.md", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(sourceRel, "posts/dotnet-Commands.md", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Matches(@"href=""/posts/[^""]+\.md""", iisHtml);
+                return Regex.Replace(iisHtml, @"href=""(/posts/[^""]+)\.md""", "href=\"$1.html\"");
             }
 
             return iisHtml;
