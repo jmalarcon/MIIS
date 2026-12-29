@@ -84,6 +84,7 @@ Options:
 
 `StaticMIISRuntimeContext` (`src/MIISHandler/Runtime/StaticMIISRuntimeContext.cs`) uses `WebConfigHierarchy` to resolve per-folder `<appSettings>` and provides an in-memory per-build cache. Differences from live IIS:
 - **Static extension mapping**: when `IsStaticMode == true`, `{{url}}`, `{{filename}}`, `{{fileext}}`, `MIISFile.URL`, and `MIISFile.FileName` map `.md`/`.mdh` to the page's MIME-derived output extension via `VirtualPathHelper.MapMimeToExtension` (`.html`, `.xml`, `.json`, `.txt`); `MIISFile.FilePath` remains the physical disk path. IIS mode (`IsStaticMode == false`) keeps `.md`/`.mdh`.
+- **Direct page links in `.md`/`.mdh` content**: `miis-cli` does not rewrite hardcoded Markdown/HTML links. Confirm whether the site deploys statically or dynamically before editing direct links: use the final output extension for static CLI deployments (`about.html`, `posts/atom.xml`), and omit the extension for dynamic IIS deployments with extensionless URL Rewrite (`about`, `posts/feed`).
 - `IsAuthenticated` is `false`; `AuthType`, `UserName`, and `ClientIp` are empty strings.
 - `CurrentRequestLocalPath` defaults to the site-root-relative path (stripping `index.*` / `default.*` filenames to match IIS default documents); `CurrentPageDirectoryUrl` preserves the owning page's directory URL while rendering flat-file variants.
 - `GetRequestParam` reads only the active page's `QueryString` (populated automatically with `page`, `tag`, or `categ` for flat-file variants; empty otherwise).

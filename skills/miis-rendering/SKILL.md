@@ -12,7 +12,8 @@ Workflow and invariants for analyzing, modifying, creating, and verifying MIIS w
 - Read root `Web.config` and any subfolder `Web.config` in the target path to determine `TemplatesBasePath` (default `~/Templates/`), `TemplateName`, `Layout`, `naming` (`ruby` default vs `csharp`), `dateformat` (`csharp` default vs `ruby`), `EnableMDExtensions`, global fields, and `!!` sources.
 - Inspect the active template (`<TemplatesBasePath>/<TemplateName>/<Layout>`), its `layout:` parent chain, `{{$includes}}`, and `{{*fragments}}`.
 - For existing sites, locate all affected pages, shared partials/components, and `_data/` files.
-- **Done when**: you can trace every active `Web.config` key, template dependency, and target file for the requested change.
+- Confirm the target deployment mode (**static CLI** vs **dynamic IIS**) before editing direct links in `.md`/`.mdh` content.
+- **Done when**: you can trace every active `Web.config` key, template dependency, deployment mode, and target file for the requested change.
 
 ### 2. Edit surgically or scaffold
 
@@ -46,6 +47,7 @@ Every MIIS edit depends on these engine rules:
 - **Config precedence**: Front-Matter overrides `Web.config` `<appSettings>` `MIIS:<name>`, which overrides `<name>`, which falls back to engine defaults. Subfolder `Web.config` overrides parent folders. `TemplatesBasePath`, `naming`, and `dateformat` are read from `Web.config` only.
 - **Liquid before Markdig**: DotLiquid evaluates raw content *before* Markdig converts `.md` to HTML (`.mdh` skips Markdig). Code blocks in `.md` must be fenced (```` ``` ````) — indented code blocks are disabled so injected HTML stays intact.
 - **Virtual paths**: write site-root paths with `~/` (e.g. `~/CSS/site.css`, `~/posts/`) so both IIS virtual directories and `miis-cli --base-path` rewrite them consistently.
+- **Direct page links**: confirm deployment mode before writing direct `.md`/`.mdh` links — include the final output extension (`.html`, or `.xml`/`.txt`/`.json` for non-HTML `MIME`, e.g. `about.html`, `posts/atom.xml`) for static CLI deployments, and omit the extension (`about`, `posts/feed`) for dynamic IIS deployments with extensionless URL Rewrite.
 - **Dual IIS + static compatibility**: use unified flat-file URL helpers (`paginator.previous_page_url`, `paginator.next_page_url`, `paginator.page_urls`, `tag_url`, `categ_url`) paired with the 3-rule IIS `<rewrite>` block in `Web.config` so pagination, tags, and categories use identical URLs on IIS and static hosts. Avoid cookies, auth fields, or ad-hoc query strings for core navigation. Keep non-standalone data/partials in `_`-prefixed folders (e.g. `_data/`) or mark them `Published: false` / `IsComponent: true`; set `Listed: false` on standalone pages (such as feeds or pagination pages) that should not appear in folder listings.
 
 ## Reference Pointers

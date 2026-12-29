@@ -116,6 +116,7 @@ Both modes share the rendering engine through `IMIISRuntimeContext` (`MIISRuntim
 | Feature | IIS (`HttpMIISRuntimeContext`) | `miis-cli` (`StaticMIISRuntimeContext`) |
 |---|---|---|
 | `url`, `filename`, `fileext`, `MIISFile.URL`, `MIISFile.FileName` | Keeps `.md` / `.mdh` (default docs stripped to `/dir/`) | Maps `.md` / `.mdh` to MIME-derived extension (`.html`, `.xml`, `.json`, `.txt`); `MIISFile.FilePath` stays real disk path |
+| Direct page links in `.md` / `.mdh` content | Omit extension when using extensionless URL Rewrite (`about`, `posts/feed`) | Include final output extension (`.html`, `.xml`, `.txt`, `.json`, e.g. `about.html`, `posts/atom.xml`) |
 | Query string / Form / Cookies / Server vars | Resolved via `Request.Params` (disables cache) | Empty, except `page` / `tag` / `categ` injected automatically for flat-file variants |
 | `IsAuthenticated`, `AuthType`, `UserName`, `ClientIP` | From IIS request | `false` / empty strings |
 | IIS URL Rewrite (`<rewrite>`) | Active | Not executed; flat-file `page/`, `tag/`, `categ/` routes match the 3-rule IIS `<rewrite>` block |

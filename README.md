@@ -56,6 +56,7 @@ Pages using `!!PaginatorForFolder`, `!!TagsFromFolder`, or `!!CategsFromFolder` 
 - **Tags**: `<dir>/tag/<slug>.html` (customize via `StaticTagRoute`; opt out with `StaticTags: false`)
 - **Categories**: `<dir>/categ/<slug>.html` (customize via `StaticCategRoute`; opt out with `StaticCategs: false`)
 - **Unlisted pages**: add `Listed: false` in Front-Matter for standalone pages (such as feeds or pagination pages) that should emit static output without appearing in folder listings, pagination, tags, or categories.
+- **Direct page links**: include the final output extension in `.md`/`.mdh` links for static deployments (e.g. `about.html`, `posts/atom.xml`), or omit the extension for dynamic IIS deployments using extensionless URL Rewrite (e.g. `about`, `posts/feed`).
 
 Use `{{ paginator.next_page_url }}`, `{{ paginator.previous_page_url }}`, `{{ tag | tag_url }}`, and `{{ categ | categ_url }}` in templates so the exact same URLs work on static hosts and on IIS (with the following `Web.config` URL Rewrite rules in the folder):
 
