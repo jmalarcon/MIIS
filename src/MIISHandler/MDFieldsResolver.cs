@@ -61,7 +61,7 @@ namespace MIISHandler
                     break;
                 case "filename":
 					res = _runtime.IsStaticMode
-                        ? _parentFile.FileNameNoExt + VirtualPathHelper.MapMimeToExtension(_parentFile.MimeType)
+                        ? VirtualPathHelper.ReplaceMiisExtension(_parentFile.FileName, _parentFile.MimeType)
                         : _parentFile.FileName;
 					break;
                 case "filenamenoext":
@@ -69,7 +69,7 @@ namespace MIISHandler
                     break;
                 case "fileext":
                     res = _runtime.IsStaticMode
-                        ? VirtualPathHelper.MapMimeToExtension(_parentFile.MimeType)
+                        ? System.IO.Path.GetExtension(VirtualPathHelper.ReplaceMiisExtension(_parentFile.FileName, _parentFile.MimeType))
                         : _parentFile.FileExt;
                     break;
                 case "dir":
@@ -111,7 +111,7 @@ namespace MIISHandler
 					break;
                 case "url":
                     res = _runtime.IsStaticMode
-                        ? VirtualPathHelper.ReplaceMiisExtension(_runtime.CurrentRequestRawUrl, _parentFile.MimeType)
+                        ? VirtualPathHelper.ReplaceMiisExtension(_runtime.CurrentRequestRawUrl, _parentFile.MimeType, _runtime.OmitHtmlExtensionInUrls)
                         : _runtime.CurrentRequestRawUrl;
 					break;
                 case "urlnoext":

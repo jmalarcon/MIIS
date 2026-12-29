@@ -71,7 +71,7 @@ namespace MIISHandler
             get
             {
                 return MIISRuntimeContext.Current.IsStaticMode
-                    ? _md.FileNameNoExt + VirtualPathHelper.MapMimeToExtension(_md.MimeType)
+                    ? VirtualPathHelper.ReplaceMiisExtension(_md.FileName, _md.MimeType)
                     : _md.FileName;
             }
         }
@@ -126,7 +126,7 @@ namespace MIISHandler
                     _url = Regex.Replace(absPath, @"^(.*\/)(index|default)(\.[^\/]+)$", "$1", RegexOptions.IgnoreCase);
                     // In static mode, map .md/.mdh to the page's emitted output extension so Liquid links work on static hosts.
                     if (runtime.IsStaticMode)
-                        _url = VirtualPathHelper.ReplaceMiisExtension(_url, _md.MimeType);
+                        _url = VirtualPathHelper.ReplaceMiisExtension(_url, _md.MimeType, runtime.OmitHtmlExtensionInUrls);
                 }
                 return _url;
             }
@@ -260,6 +260,18 @@ namespace MIISHandler
         }
 
         /// <summary>
+        /// Returns the raw (original-cased, trimmed) category values declared in Front-Matter,
+        /// preserving display capitalization for static taxonomy headers.
+        /// </summary>
+        public string[] GetRawCategories()
+        {
+            var guessedValue = FieldValuesHelper.GetFieldObject("categories", _md);
+            if (!(guessedValue is Array))
+                return new string[0];
+            return ((string[])guessedValue).Select(c => c.Trim()).Where(c => !string.IsNullOrEmpty(c)).ToArray();
+        }
+
+        /// <summary>
         /// Alias for the Categories property for Jekyll templates compatibility
         /// </summary>
         public string[] Category
@@ -287,6 +299,18 @@ namespace MIISHandler
                 }
                 return _tags;
             }
+        }
+
+        /// <summary>
+        /// Returns the raw (original-cased, trimmed) tag values declared in Front-Matter,
+        /// preserving display capitalization for static taxonomy headers.
+        /// </summary>
+        public string[] GetRawTags()
+        {
+            var guessedValue = FieldValuesHelper.GetFieldObject("tags", _md);
+            if (!(guessedValue is Array))
+                return new string[0];
+            return ((string[])guessedValue).Select(t => t.Trim()).Where(t => !string.IsNullOrEmpty(t)).ToArray();
         }
 
         //Current Template name

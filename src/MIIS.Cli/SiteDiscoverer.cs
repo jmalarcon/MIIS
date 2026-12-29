@@ -14,12 +14,31 @@ namespace MIIS.Cli
     {
         private static readonly HashSet<string> IgnoredDirNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "bin", "obj", "Properties", ".git", ".vs", "node_modules"
+            "bin", "obj", "Properties", "node_modules"
+        };
+
+        private static readonly HashSet<string> AllowedDotDirNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".well-known"
         };
 
         private static readonly HashSet<string> IgnoredAssetExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             ".md", ".mdh", ".cs", ".csproj", ".user", ".pdb", ".config", ".sln", ".suo"
+        };
+
+        private static readonly HashSet<string> IgnoredAssetFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "jsconfig.json",
+            "tsconfig.json",
+            "package.json",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "Thumbs.db",
+            "desktop.ini",
+            "Directory.Build.props",
+            "Directory.Build.targets"
         };
 
         private static readonly HashSet<string> TemplateLayoutExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -60,15 +79,14 @@ namespace MIIS.Cli
 
         /// <summary>
         /// Computes the output-relative file path for a rendered page, mapping its Front-Matter <paramref name="mimeType"/>
-        /// to the corresponding extension (<c>.html</c>, <c>.xml</c>, <c>.json</c>, or <c>.txt</c>).
+        /// to the corresponding extension via <see cref="VirtualPathHelper.ReplaceMiisExtension"/> (de-duplicating existing extensions).
         /// </summary>
         public static string GetOutputRelativePath(string siteRoot, string sourceFilePath, string mimeType = "text/html")
         {
             string rel = GetSiteRelativePath(siteRoot, sourceFilePath);
             string dir = Path.GetDirectoryName(rel) ?? string.Empty;
-            string nameNoExt = Path.GetFileNameWithoutExtension(rel);
-            string ext = VirtualPathHelper.MapMimeToExtension(mimeType);
-            return string.IsNullOrEmpty(dir) ? nameNoExt + ext : Path.Combine(dir, nameNoExt + ext);
+            string outFileName = VirtualPathHelper.ReplaceMiisExtension(Path.GetFileName(rel), mimeType);
+            return string.IsNullOrEmpty(dir) ? outFileName : Path.Combine(dir, outFileName);
         }
 
         /// <summary>Returns the path of <paramref name="fullPath"/> relative to <paramref name="siteRoot"/>.</summary>
@@ -92,6 +110,9 @@ namespace MIIS.Cli
             foreach (string file in Directory.GetFiles(currentDir))
             {
                 string fileName = Path.GetFileName(file);
+                if (IsIgnoredDotFile(fileName))
+                    continue;
+
                 string ext = Path.GetExtension(fileName).ToLowerInvariant();
                 if (ext == MarkdownFile.MARKDOWN_DEF_EXT || ext == MarkdownFile.HTML_EXT)
                     pages.Add(Path.GetFullPath(file));
@@ -100,7 +121,7 @@ namespace MIIS.Cli
             foreach (string subDir in Directory.GetDirectories(currentDir))
             {
                 string dirName = Path.GetFileName(subDir);
-                if (string.IsNullOrEmpty(dirName) || dirName.StartsWith("_", StringComparison.Ordinal) || IgnoredDirNames.Contains(dirName))
+                if (string.IsNullOrEmpty(dirName) || dirName.StartsWith("_", StringComparison.Ordinal) || IsIgnoredDirectory(dirName))
                     continue;
 
                 WalkForPages(subDir, templatesRoot, pages);
@@ -115,6 +136,9 @@ namespace MIIS.Cli
             foreach (string file in Directory.GetFiles(currentDir))
             {
                 string fileName = Path.GetFileName(file);
+                if (IsIgnoredDotFile(fileName) || IgnoredAssetFileNames.Contains(fileName))
+                    continue;
+
                 string ext = Path.GetExtension(fileName).ToLowerInvariant();
 
                 if (IgnoredAssetExtensions.Contains(ext))
@@ -130,7 +154,7 @@ namespace MIIS.Cli
             foreach (string subDir in Directory.GetDirectories(currentDir))
             {
                 string dirName = Path.GetFileName(subDir);
-                if (string.IsNullOrEmpty(dirName) || IgnoredDirNames.Contains(dirName))
+                if (IsIgnoredDirectory(dirName))
                     continue;
 
                 // Inside Templates, keep "_" asset folders (e.g. _common_fonts); outside Templates, skip "_" data folders (e.g. _data).
@@ -139,6 +163,22 @@ namespace MIIS.Cli
 
                 WalkForAssets(subDir, templatesRoot, isTemplatesNow, assets);
             }
+        }
+
+        private static bool IsIgnoredDirectory(string dirName)
+        {
+            if (string.IsNullOrEmpty(dirName) || IgnoredDirNames.Contains(dirName))
+                return true;
+
+            if (dirName.StartsWith(".", StringComparison.Ordinal) && !AllowedDotDirNames.Contains(dirName))
+                return true;
+
+            return false;
+        }
+
+        private static bool IsIgnoredDotFile(string fileName)
+        {
+            return string.IsNullOrEmpty(fileName) || fileName.StartsWith(".", StringComparison.Ordinal);
         }
 
         private static string NormalizeDir(string path)

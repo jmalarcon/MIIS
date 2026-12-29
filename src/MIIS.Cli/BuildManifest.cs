@@ -186,9 +186,17 @@ namespace MIIS.Cli
         [DataMember(Name = "tagRoute")]
         public string TagRoute { get; set; }
 
+        /// <summary>Route template for paginated tag pages 2..N (default <c>tag/{slug}/page/{page}.html</c>).</summary>
+        [DataMember(Name = "tagPageRoute")]
+        public string TagPageRoute { get; set; }
+
         /// <summary>Distinct tag slugs active for this page.</summary>
         [DataMember(Name = "tagSlugs")]
         public List<string> TagSlugs { get; set; } = new List<string>();
+
+        /// <summary>Canonical display label per tag slug (e.g. <c>visual-studio</c> to <c>Visual Studio</c>).</summary>
+        [DataMember(Name = "tagLabels")]
+        public Dictionary<string, string> TagLabels { get; set; } = new Dictionary<string, string>();
 
         /// <summary>Whether automatic category page generation is active for this page.</summary>
         [DataMember(Name = "hasCategories")]
@@ -210,9 +218,21 @@ namespace MIIS.Cli
         [DataMember(Name = "categRoute")]
         public string CategRoute { get; set; }
 
+        /// <summary>Route template for paginated category pages 2..N (default <c>categ/{slug}/page/{page}.html</c>).</summary>
+        [DataMember(Name = "categPageRoute")]
+        public string CategPageRoute { get; set; }
+
+        /// <summary>Whether paginated sub-pages (2..N) are allowed for tag/category variants (false when <c>StaticPagination: false</c>).</summary>
+        [DataMember(Name = "allowTaxonomyPagination")]
+        public bool AllowTaxonomyPagination { get; set; }
+
         /// <summary>Distinct category slugs active for this page.</summary>
         [DataMember(Name = "categorySlugs")]
         public List<string> CategorySlugs { get; set; } = new List<string>();
+
+        /// <summary>Canonical display label per category slug (e.g. <c>guias-tecnicas</c> to <c>Guías Técnicas</c>).</summary>
+        [DataMember(Name = "categoryLabels")]
+        public Dictionary<string, string> CategoryLabels { get; set; } = new Dictionary<string, string>();
     }
 
     /// <summary>Cached build state and granular dependency graph for a generated pagination, tag, or category variant.</summary>
@@ -235,9 +255,17 @@ namespace MIIS.Cli
         [DataMember(Name = "kind")]
         public string Kind { get; set; }
 
-        /// <summary>Query string parameter value injected during rendering (page number or slug).</summary>
+        /// <summary>Query string parameter value injected during rendering (page number or taxonomy display label).</summary>
         [DataMember(Name = "queryValue")]
         public string QueryValue { get; set; }
+
+        /// <summary>Optional 1-based page number for paginated taxonomy sub-pages (2..N); null for page 1 or non-paginated variants.</summary>
+        [DataMember(Name = "pageNumber")]
+        public int? PageNumber { get; set; }
+
+        /// <summary>Detected total paginator pages for a tag/category page-1 variant so skipped variants still plan sub-pages 2..N.</summary>
+        [DataMember(Name = "totalPages")]
+        public int TotalPages { get; set; }
 
         /// <summary>SHA-256 hash of the generated variant HTML file.</summary>
         [DataMember(Name = "outputHash")]

@@ -17,6 +17,13 @@ namespace MIISHandler.Runtime
         /// </summary>
         bool IsStaticMode { get; }
 
+        /// <summary>
+        /// When <c>true</c>, generated HTML URLs (<c>tag_url</c>, <c>categ_url</c>, <c>paginator.*_url</c>,
+        /// and in static mode <c>{{url}}</c> / <c>MIISFile.URL</c>) omit the trailing <c>.html</c> extension.
+        /// Always <c>true</c> in dynamic IIS mode; enabled in CLI static mode via <c>--clean-urls</c>.
+        /// </summary>
+        bool OmitHtmlExtensionInUrls { get; }
+
         /// <summary>Physical root directory of the MIIS site (with trailing directory separator).</summary>
         string PhysicalApplicationPath { get; }
 
@@ -68,10 +75,10 @@ namespace MIISHandler.Runtime
 
         /// <summary>
         /// Reads a configuration value from <c>Web.config</c> <c>&lt;appSettings&gt;</c>
-        /// (hierarchically resolved for <paramref name="currentFilePath"/> in static mode).
+        /// (scoped to the active request/page folder, falling back to <paramref name="currentFilePath"/> in static mode when no page is active).
         /// </summary>
         /// <param name="key">Configuration key name.</param>
-        /// <param name="currentFilePath">Optional physical path of the file being rendered to resolve subfolder <c>Web.config</c> overrides.</param>
+        /// <param name="currentFilePath">Optional fallback physical path used in static mode when no active page is set.</param>
         /// <param name="defaultValue">Value returned when the key is absent or empty.</param>
         string GetConfigValue(string key, string currentFilePath = null, string defaultValue = "");
 

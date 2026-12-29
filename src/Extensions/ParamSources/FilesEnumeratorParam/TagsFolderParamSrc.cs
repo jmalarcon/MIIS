@@ -72,12 +72,18 @@ namespace MIISHandler.FMSources
 
                 //Get all the tags in the published files (if any)
                 HashSet<string> hTags = new HashSet<string>();
+                var displayTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (MIISFile mf in publishedFilesProxies)
                 {
                     hTags.UnionWith(mf.Tags);
+                    foreach (string raw in mf.GetRawTags())
+                    {
+                        if (!displayTags.ContainsKey(raw))
+                            displayTags[raw] = raw;
+                    }
                 }
 
-                tagNames = hTags.ToList();
+                tagNames = displayTags.Values.ToList();
 
                 //Get the number of files in each tag
                 tags = (from t in hTags

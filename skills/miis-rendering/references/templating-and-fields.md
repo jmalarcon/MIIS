@@ -24,7 +24,7 @@
 
 Case-insensitive in Front-Matter and Liquid (`{{title}}` == `{{Title}}`).
 
-- **Content & file**: `content`, `title` (default: filename without ext), `excerpt` / `description` / `summary` (checked in that precedence order), `filename`, `filenamenoext`, `fileext`, `dir`, `date` (default: `DateCreated`), `datecreated`, `datemodified`, `templatename`, `layout`, `now`, `today`, `time`. In static mode (`IsStaticMode == true`), `url`, `filename`, and `fileext` emit the page's MIME-mapped output extension (`.html`, `.xml`, `.json`, `.txt`).
+- **Content & file**: `content`, `title` (default: filename without ext), `excerpt` / `description` / `summary` (checked in that precedence order), `filename`, `filenamenoext`, `fileext`, `dir`, `date` (default: `DateCreated`), `datecreated`, `datemodified`, `templatename`, `layout`, `now`, `today`, `time`. In static mode (`IsStaticMode == true`), `url`, `filename`, and `fileext` emit the page's MIME-mapped output extension (`.html`, `.xml`, `.xsl`, `.svg`, `.json`, `.txt`, `.css`, `.js`, `.csv`, `.yml`) via `VirtualPathHelper.ReplaceMiisExtension` without duplicating existing compatible extensions (e.g. `sitemap.xml.mdh` → `sitemap.xml`, `sitemap.xsl.mdh` → `sitemap.xsl`).
 - **Request-bound**: `domain`, `baseurl`, `url`, `urlnoext`, `isauthenticated`, `authtype`, `username`, `clientip`.
 - **Control fields**:
   - `Published`: falsy (`0`, `false`, `no`) or future `Date` → 404 in IIS, omitted in `miis-cli`.
@@ -33,7 +33,7 @@ Case-insensitive in Front-Matter and Liquid (`{{title}}` == `{{Title}}`).
   - `MIME`: Front-Matter only (default `text/html`); controls IIS `Content-Type` and `miis-cli` output extension.
   - `HttpStatusCode`: Front-Matter only (default `200`, IIS only).
   - `StaticPagination`, `StaticTags`, `StaticCategs`: opt-out (`false`) or force-enable (`StaticTags`/`StaticCategs: true`) flat-file static variants.
-  - `StaticPageRoute`, `StaticTagRoute`, `StaticCategRoute`: override default `page/{page}.html`, `tag/{slug}.html`, `categ/{slug}.html` (Front-Matter or `Web.config` `MIIS:*`).
+  - `StaticPageRoute`, `StaticTagRoute`, `StaticCategRoute`, `StaticTagPageRoute`, `StaticCategPageRoute`: override default `page/{page}.html`, `tag/{slug}.html`, `categ/{slug}.html`, `tag/{slug}/page/{page}.html`, `categ/{slug}/page/{page}.html` (Front-Matter or `Web.config` `MIIS:*`).
   - `Caching` (`0`/`false` default), `CachingTimeOut` (seconds), `UseEmoji` (`1` default), `EnableMDExtensions` (Markdig `+`-delimited extras, e.g. `hardlinebreak+bootstrap+smartypants`; `UseAdvancedExtensions()` is already on).
 
 ## 4. Reusing Content Across Files
@@ -51,13 +51,13 @@ Pick the mechanism that fits the context:
 Invoke FM sources in Front-Matter or `Web.config` as `key: !!SourceName arg1 arg2`:
 
 - `!!FilesFromFolder <folder> [topOnly=true] [includeDefFiles=false]` — published `.md`/`.mdh` as `List<MIISFile>` sorted by `Date` desc; skips `Listed: false` files, `_`-prefixed files, and `index`/`default` unless `includeDefFiles` is truthy. Filters by `tag`/`categ` query-string values case-insensitively by exact value **or** `SlugHelper.Slugify(...)` (in both IIS and static tag/category variants).
-- `!!PaginatorForFolder <folder> [topOnly] [includeDefFiles]` — returns `Paginator` (`files`/`posts`, `per_page`, `total_files`/`total_posts`, `total_pages`, `page`, `previous_page`, `next_page`, `previous_page_url`, `next_page_url`, `page_urls`, `page_url_format`). Page size comes from `paginate` field (default `10`). Throws 404 if `page` is out of range.
+- `!!PaginatorForFolder <folder> [topOnly] [includeDefFiles]` — returns `Paginator` (`files`/`posts`, `per_page`, `total_files`/`total_posts`, `total_pages`, `page`, `previous_page`, `next_page`, `previous_page_url`, `next_page_url`, `page_urls`, `page_url_format`). Page size comes from `paginate` field (default `10`). Throws 404 if `page` is out of range. When `?tag=` or `?categ=` is active, page 1 URLs resolve to `tag/{slug}.html` / `categ/{slug}.html` and pages `2..N` to `tag/{slug}/page/{page}.html` / `categ/{slug}/page/{page}.html` (honoring `StaticTagRoute`/`StaticTagPageRoute` and `StaticCategRoute`/`StaticCategPageRoute`).
 - `!!TagsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}` (excludes `Listed: false` and `_`-prefixed files).
 - `!!CategsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}` (excludes `Listed: false` and `_`-prefixed files).
 - `!!RelatedPosts <folder> [maxCount=3] [topOnly=true] [includeDefFiles=false]` — returns up to `maxCount` published, listed `.md`/`.mdh` files as `List<MIISFile>` sorted by `Date` desc: tag matches first, then category matches to fill remaining slots (case-insensitive, deduplicated; excludes the current page by normalized `FilePath`). Returns an empty list without scanning or adding a `FolderDependency` when the current page has neither `tags` nor `categories` (or when `maxCount <= 0`). Registers a taxonomy-scoped `FolderDependency` for granular incremental builds in `miis-cli` and matching-only future-publish timeouts in IIS (prefer this over manually filtering `!!FilesFromFolder` in Liquid).
 - `!!DataFromFile <filePath>` — loads a single `.md`/`.mdh`/`.yml` file as a `MIISFile` drop.
 
-`MIISFile` properties (use snake_case under default Ruby naming, e.g. `file_name_no_ext`, `url_no_ext`, or PascalCase if `naming: csharp`): `title`, `excerpt`/`description`/`summary`, `html`, `date`, `url`/`id`, `url_no_ext`, `dir`, `file_name`, `file_name_no_ext`, `published`, `listed`, `categories`/`category`, `tags`, `template_name`, `layout`, plus any Front-Matter key via indexer. In static mode (`IsStaticMode == true`), `url` and `file_name` emit the MIME-mapped output extension while `file_path` stays the physical disk path.
+`MIISFile` properties (use snake_case under default Ruby naming, e.g. `file_name_no_ext`, `url_no_ext`, or PascalCase if `naming: csharp`): `title`, `excerpt`/`description`/`summary`, `html`, `date`, `url`/`id`, `url_no_ext`, `dir`, `file_name`, `file_name_no_ext`, `published`, `listed`, `categories`/`category`, `tags`, `template_name`, `layout`, plus any Front-Matter key via indexer. In static mode (`IsStaticMode == true`), `url` and `file_name` emit the MIME-mapped output extension (with de-duplication for already-extended stems like `sitemap.xml.mdh` → `sitemap.xml`) while `file_path` stays the physical disk path.
 
 **Bundled Liquid filters** (plus standard DotLiquid filters; Ruby naming shown):
 - `where: "prop", value` — case-insensitive match on strings, supports array properties and array values.
@@ -65,7 +65,7 @@ Invoke FM sources in Front-Matter or `Web.config` as `key: !!SourceName arg1 arg
 - `concat: otherArray[, uniqBool]` — concatenates two enumerables.
 - `reverse` — reverses an enumerable.
 - `if_null: fallback` — returns fallback when input is `null`.
-- `relative_url` / `absolute_url` — resolves relative or `~/` paths against current page / `baseurl`.
+- `relative_url` / `absolute_url` — resolves relative or `~/` paths against the owning page's directory (`CurrentPageDirectoryUrl`, including on static pagination/tag/category variants) / `baseurl`.
 - `tag_url` / `categ_url` — builds unified IIS + static flat-file taxonomy URLs (`{{ tag | tag_url }}` → `<currentDir>tag/<slug>.html`, `{{ categ | categ_url }}` → `<currentDir>categ/<slug>.html`; optional base folder arg, e.g. `{{ tag.name | tag_url: "/posts/" }}`; anchored to `CurrentPageDirectoryUrl`).
 
 **Bundled tags**:

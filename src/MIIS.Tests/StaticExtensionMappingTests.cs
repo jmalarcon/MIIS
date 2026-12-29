@@ -35,25 +35,61 @@ namespace MIIS.Tests
                 Directory.Delete(_tempRoot, true);
         }
 
-        /// <summary>Verifies <see cref="VirtualPathHelper.MapMimeToExtension"/> maps standard MIME types to output extensions.</summary>
+        /// <summary>Verifies <see cref="VirtualPathHelper.MapMimeToExtension"/> maps standard and specific MIME types (including parameters) to output extensions.</summary>
         [Theory]
         [InlineData(null, ".html")]
         [InlineData("", ".html")]
         [InlineData("text/html", ".html")]
+        [InlineData("application/xhtml+xml", ".html")]
+        [InlineData("application/xslt+xml", ".xsl")]
+        [InlineData("application/xslt+xml; charset=utf-8", ".xsl")]
+        [InlineData("text/xsl", ".xsl")]
+        [InlineData("application/xsl", ".xsl")]
+        [InlineData("image/svg+xml", ".svg")]
+        [InlineData("text/css", ".css")]
+        [InlineData("application/javascript", ".js")]
+        [InlineData("text/javascript", ".js")]
+        [InlineData("application/x-javascript", ".js")]
+        [InlineData("text/csv", ".csv")]
+        [InlineData("text/yaml", ".yml")]
+        [InlineData("application/yaml", ".yml")]
+        [InlineData("application/x-yaml", ".yml")]
+        [InlineData("text/plain", ".txt")]
+        [InlineData("text/plain; charset=utf-8", ".txt")]
+        [InlineData("text/xml", ".xml")]
         [InlineData("application/atom+xml", ".xml")]
         [InlineData("application/xml", ".xml")]
         [InlineData("application/json", ".json")]
-        [InlineData("text/plain", ".txt")]
+        [InlineData("application/ld+json", ".json")]
         public void MapMimeToExtension_MapsExpectedExtensions(string mime, string expectedExt)
         {
             Assert.Equal(expectedExt, VirtualPathHelper.MapMimeToExtension(mime));
         }
 
-        /// <summary>Verifies <see cref="VirtualPathHelper.ReplaceMiisExtension"/> maps only trailing <c>.md</c>/<c>.mdh</c> while preserving query/fragment and directory URLs.</summary>
+        /// <summary>Verifies <see cref="VirtualPathHelper.ReplaceMiisExtension"/> maps only trailing <c>.md</c>/<c>.mdh</c>, de-duplicates matching/alias extensions, and preserves query/fragment and directory URLs.</summary>
         [Theory]
         [InlineData("/posts/hello.md", "text/html", "/posts/hello.html")]
         [InlineData("/posts/feed.mdh", "application/atom+xml", "/posts/feed.xml")]
+        [InlineData("/style.mdh", "application/xslt+xml", "/style.xsl")]
         [InlineData("/raw.mdh?v=1#top", "text/plain", "/raw.txt?v=1#top")]
+        [InlineData("/sitemap.xml.mdh", "text/xml", "/sitemap.xml")]
+        [InlineData("/sitemap.xsl.mdh", "application/xslt+xml", "/sitemap.xsl")]
+        [InlineData("/sitemap.xslt.mdh", "application/xslt+xml", "/sitemap.xslt")]
+        [InlineData("/sitemap.xsl.mdh?v=1#top", "application/xslt+xml", "/sitemap.xsl?v=1#top")]
+        [InlineData("/robots.txt.mdh", "text/plain; charset=utf-8", "/robots.txt")]
+        [InlineData("/data.json.mdh", "application/json", "/data.json")]
+        [InlineData("/icon.svg.mdh", "image/svg+xml", "/icon.svg")]
+        [InlineData("/styles.css.mdh", "text/css", "/styles.css")]
+        [InlineData("/app.js.mdh", "application/javascript", "/app.js")]
+        [InlineData("/app.mjs.mdh", "application/javascript", "/app.mjs")]
+        [InlineData("/config.yaml.mdh", "text/yaml", "/config.yaml")]
+        [InlineData("/feed.atom.mdh", "application/atom+xml", "/feed.atom")]
+        [InlineData("/feed.rss.mdh", "application/rss+xml", "/feed.rss")]
+        [InlineData("/page.htm.md", "text/html", "/page.htm")]
+        [InlineData("/v2.0.md", "text/html", "/v2.0.html")]
+        [InlineData("/asp.net.md", "text/html", "/asp.net.html")]
+        [InlineData("/Sitemap.XML.mdh", "text/xml", "/Sitemap.XML")]
+        [InlineData("/.xml.mdh", "text/xml", "/.xml.xml")]
         [InlineData("/posts/", "text/html", "/posts/")]
         [InlineData("/", "text/html", "/")]
         [InlineData("/assets/logo.png", "text/html", "/assets/logo.png")]
@@ -62,10 +98,24 @@ namespace MIIS.Tests
             Assert.Equal(expectedUrl, VirtualPathHelper.ReplaceMiisExtension(inputUrl, mime));
         }
 
+        [Theory]
+        [InlineData("/posts/hello.md", "text/html", "/posts/hello")]
+        [InlineData("/posts/hello.md?v=1#top", "text/html", "/posts/hello?v=1#top")]
+        [InlineData("/posts/categ/guides.html", "text/html", "/posts/categ/guides")]
+        [InlineData("/posts/feed.mdh", "application/atom+xml", "/posts/feed.xml")]
+        [InlineData("/api/data.mdh", "application/json", "/api/data.json")]
+        [InlineData("/robots.txt.mdh", "text/plain", "/robots.txt")]
+        [InlineData("/posts/", "text/html", "/posts/")]
+        [InlineData("/", "text/html", "/")]
+        public void ReplaceMiisExtension_OmitHtmlExtension_StripsOnlyHtmlUrls(string inputUrl, string mime, string expectedUrl)
+        {
+            Assert.Equal(expectedUrl, VirtualPathHelper.ReplaceMiisExtension(inputUrl, mime, omitHtmlExtension: true));
+        }
+
         /// <summary>
         /// Verifies that in static mode <c>{{url}}</c>, <c>{{filename}}</c>, <c>{{fileext}}</c>,
         /// <see cref="MIISFile.URL"/>, and <see cref="MIISFile.FileName"/> emit the mapped output extension
-        /// while <see cref="MIISFile.FilePath"/> stays the real disk path.
+        /// (without duplicating existing compatible extensions) while <see cref="MIISFile.FilePath"/> stays the real disk path.
         /// </summary>
         [Theory]
         [InlineData("posts/article.md", "text/html", "/posts/article.html", "article.html", ".html")]
@@ -73,6 +123,11 @@ namespace MIIS.Tests
         [InlineData("feeds/atom.mdh", "application/atom+xml", "/feeds/atom.xml", "atom.xml", ".xml")]
         [InlineData("api/data.mdh", "application/json", "/api/data.json", "data.json", ".json")]
         [InlineData("posts/index.md", "text/html", "/posts/", "index.html", ".html")]
+        [InlineData("index.html.md", "text/html", "/", "index.html", ".html")]
+        [InlineData("sitemap.xml.mdh", "text/xml", "/sitemap.xml", "sitemap.xml", ".xml")]
+        [InlineData("sitemap.xsl.mdh", "application/xslt+xml", "/sitemap.xsl", "sitemap.xsl", ".xsl")]
+        [InlineData("sitemap.xslt.mdh", "application/xslt+xml", "/sitemap.xslt", "sitemap.xslt", ".xslt")]
+        [InlineData("v2.0.md", "text/html", "/v2.0.html", "v2.0.html", ".html")]
         public void StaticMode_LiquidFieldsAndMIISFile_UseMappedOutputExtension(
             string relPath,
             string mime,

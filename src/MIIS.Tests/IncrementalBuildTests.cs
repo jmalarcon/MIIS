@@ -446,5 +446,57 @@ namespace MIIS.Tests
             Assert.Empty(r2.SkippedPages);
             Assert.Contains("\"version\":3", File.ReadAllText(manifestPath));
         }
+
+        /// <summary>
+        /// Verifies that double-extension sources (e.g. <c>sitemap.xml.mdh</c>, <c>sitemap.xsl.mdh</c>) emit
+        /// de-duplicated MIME-mapped outputs (<c>sitemap.xml</c>, <c>sitemap.xsl</c>) while dotted non-extension
+        /// names (<c>v2.0.md</c>) keep <c>.html</c>, and that a global fingerprint change automatically deletes
+        /// stale pre-fix outputs (<c>sitemap.xml.xml</c>, <c>sitemap.xsl.xml</c>).
+        /// </summary>
+        [Fact]
+        public void DoubleExtensionMimePages_DeduplicateOutputs_AndCleanUpStaleOutputsOnGlobalFingerprintChange()
+        {
+            File.WriteAllText(Path.Combine(_siteDir, "sitemap.xml.mdh"),
+                "---\nTemplateName: raw\nMIME: text/xml\n---\n<urlset/>");
+            File.WriteAllText(Path.Combine(_siteDir, "sitemap.xsl.mdh"),
+                "---\nTemplateName: raw\nMIME: application/xslt+xml\n---\n<xsl:stylesheet/>");
+            File.WriteAllText(Path.Combine(_siteDir, "v2.0.md"),
+                "---\ntitle: Version 2.0\n---\nRelease notes");
+
+            BuildResult r1 = RunBuild();
+            Assert.True(r1.Success);
+            Assert.True(File.Exists(Path.Combine(_outDir, "sitemap.xml")));
+            Assert.True(File.Exists(Path.Combine(_outDir, "sitemap.xsl")));
+            Assert.True(File.Exists(Path.Combine(_outDir, "v2.0.html")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "sitemap.xml.xml")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "sitemap.xsl.xml")));
+
+            // Simulate a pre-fix v3 manifest whose globalFingerprint differs and points to stale duplicated outputs.
+            string manifestPath = Path.Combine(_outDir, ".miis-cache.json");
+            BuildManifest manifest = BuildManifest.Load(manifestPath);
+            Assert.NotNull(manifest);
+            manifest.GlobalFingerprint = "stale-pre-fix-fingerprint";
+            PageManifestEntry xmlEntry = manifest.Pages.Find(p => p.SourceRelativePath == "sitemap.xml.mdh");
+            PageManifestEntry xslEntry = manifest.Pages.Find(p => p.SourceRelativePath == "sitemap.xsl.mdh");
+            Assert.NotNull(xmlEntry);
+            Assert.NotNull(xslEntry);
+            xmlEntry.OutputRelativePath = "sitemap.xml.xml";
+            xslEntry.OutputRelativePath = "sitemap.xsl.xml";
+            manifest.Save(manifestPath);
+
+            File.Delete(Path.Combine(_outDir, "sitemap.xml"));
+            File.Delete(Path.Combine(_outDir, "sitemap.xsl"));
+            File.WriteAllText(Path.Combine(_outDir, "sitemap.xml.xml"), "<stale/>");
+            File.WriteAllText(Path.Combine(_outDir, "sitemap.xsl.xml"), "<stale/>");
+
+            BuildResult r2 = RunBuild();
+            Assert.True(r2.Success);
+            Assert.True(File.Exists(Path.Combine(_outDir, "sitemap.xml")));
+            Assert.True(File.Exists(Path.Combine(_outDir, "sitemap.xsl")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "sitemap.xml.xml")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "sitemap.xsl.xml")));
+            Assert.Contains("sitemap.xml.xml", r2.DeletedOutputs);
+            Assert.Contains("sitemap.xsl.xml", r2.DeletedOutputs);
+        }
     }
 }

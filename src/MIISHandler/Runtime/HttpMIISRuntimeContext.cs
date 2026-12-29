@@ -27,6 +27,9 @@ namespace MIISHandler.Runtime
         public bool IsStaticMode => false;
 
         /// <inheritdoc />
+        public bool OmitHtmlExtensionInUrls => true;
+
+        /// <inheritdoc />
         public string PhysicalApplicationPath => HttpContext.Current.Request.PhysicalApplicationPath;
 
         /// <inheritdoc />

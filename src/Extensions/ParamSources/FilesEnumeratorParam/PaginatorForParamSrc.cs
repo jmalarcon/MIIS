@@ -60,12 +60,70 @@ namespace MIISHandler.FMSources
                 _ = int.TryParse(valPageSize.ToString(), out PageSize);
             }
 
-            //Resolve optional route template from Front-Matter or Web.config (MIIS:StaticPageRoute / StaticPageRoute)
-            string pageRoute = currentFile["StaticPageRoute"]?.ToString();
+            //Resolve route templates from Front-Matter or Web.config, honoring active tag/categ taxonomy filters
+            string pageRoute;
+            string firstPageUrl = null;
             string baseDirUrl = currentFile?.Dir ?? MIISRuntimeContext.Current.CurrentPageDirectoryUrl;
 
+            if (qs != null && !string.IsNullOrWhiteSpace(qs["tag"]))
+            {
+                string slug = SlugHelper.Slugify(qs["tag"]);
+                if (!string.IsNullOrEmpty(slug))
+                {
+                    string tagRoute = currentFile?["StaticTagRoute"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(tagRoute))
+                        tagRoute = Paginator.DefaultTagRoute;
+
+                    string tagPageRoute = currentFile?["StaticTagPageRoute"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(tagPageRoute))
+                        tagPageRoute = Paginator.DefaultTagPageUrlFormat;
+
+                    firstPageUrl = tagRoute.Trim().TrimStart('/').Replace("{slug}", slug);
+                    pageRoute = tagPageRoute.Trim().TrimStart('/').Replace("{slug}", slug);
+                }
+                else
+                {
+                    pageRoute = currentFile?["StaticPageRoute"]?.ToString();
+                }
+            }
+            else if (qs != null && !string.IsNullOrWhiteSpace(qs["categ"]))
+            {
+                string slug = SlugHelper.Slugify(qs["categ"]);
+                if (!string.IsNullOrEmpty(slug))
+                {
+                    string categRoute = currentFile?["StaticCategRoute"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(categRoute))
+                        categRoute = Paginator.DefaultCategRoute;
+
+                    string categPageRoute = currentFile?["StaticCategPageRoute"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(categPageRoute))
+                        categPageRoute = Paginator.DefaultCategPageUrlFormat;
+
+                    firstPageUrl = categRoute.Trim().TrimStart('/').Replace("{slug}", slug);
+                    pageRoute = categPageRoute.Trim().TrimStart('/').Replace("{slug}", slug);
+                }
+                else
+                {
+                    pageRoute = currentFile?["StaticPageRoute"]?.ToString();
+                }
+            }
+            else
+            {
+                pageRoute = currentFile?["StaticPageRoute"]?.ToString();
+            }
+
+            if (string.IsNullOrWhiteSpace(pageRoute))
+                pageRoute = Paginator.DefaultPageUrlFormat;
+
+            if (MIISRuntimeContext.Current.OmitHtmlExtensionInUrls)
+            {
+                pageRoute = VirtualPathHelper.StripHtmlExtension(pageRoute);
+                if (!string.IsNullOrWhiteSpace(firstPageUrl))
+                    firstPageUrl = VirtualPathHelper.StripHtmlExtension(firstPageUrl);
+            }
+
             //Define the paginator object
-            var paginator = new Paginator(currentFiles, page, PageSize, baseDirUrl, pageRoute);
+            var paginator = new Paginator(currentFiles, page, PageSize, baseDirUrl, pageRoute, firstPageUrl);
 
             //Record pagination metadata so CLI static builds can automatically emit page/1.html..page/N.html
             if (parameters.Length > 0 && currentFile != null)

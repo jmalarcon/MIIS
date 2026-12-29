@@ -20,6 +20,7 @@ namespace MIISHandler.Runtime
         private readonly string _baseUrl;
         private readonly string _domain;
         private readonly string _basePath;
+        private readonly bool _omitHtmlExtensionInUrls;
         private readonly string[] _extensionDirectories;
         private readonly WebConfigHierarchy _configHierarchy;
 
@@ -42,14 +43,18 @@ namespace MIISHandler.Runtime
         /// <param name="baseUrl">Absolute base URL (scheme + host, default <c>http://localhost</c>) for <c>{{baseurl}}</c> and <c>{{domain}}</c>.</param>
         /// <param name="basePath">Virtual root path (default <c>/</c>) substituted for <c>~/</c> links.</param>
         /// <param name="extensionDirectories">Optional additional directories to scan for custom extension DLLs (site <c>bin/</c> is added automatically if present).</param>
+        /// <param name="omitHtmlExtensionInUrls">When <c>true</c>, omits trailing <c>.html</c> in generated URLs while still emitting <c>.html</c> files on disk.</param>
         public StaticMIISRuntimeContext(
             string siteRoot,
             string baseUrl = "http://localhost",
             string basePath = "/",
-            IEnumerable<string> extensionDirectories = null)
+            IEnumerable<string> extensionDirectories = null,
+            bool omitHtmlExtensionInUrls = false)
         {
             if (string.IsNullOrWhiteSpace(siteRoot))
                 throw new ArgumentException("Site root cannot be null or empty.", nameof(siteRoot));
+
+            _omitHtmlExtensionInUrls = omitHtmlExtensionInUrls;
 
             _siteRoot = Path.GetFullPath(siteRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             // Keep trailing separator to match HttpRequest.PhysicalApplicationPath semantics.
@@ -92,6 +97,8 @@ namespace MIISHandler.Runtime
 
         /// <inheritdoc />
         public bool IsStaticMode => true;
+        /// <inheritdoc />
+        public bool OmitHtmlExtensionInUrls => _omitHtmlExtensionInUrls;
         /// <inheritdoc />
         public string PhysicalApplicationPath => _physicalAppPath;
         /// <inheritdoc />
@@ -177,7 +184,7 @@ namespace MIISHandler.Runtime
         /// <inheritdoc />
         public string GetConfigValue(string key, string currentFilePath = null, string defaultValue = "")
         {
-            return _configHierarchy.GetValue(key, currentFilePath ?? _currentPageFilePath, defaultValue);
+            return _configHierarchy.GetValue(key, _currentPageFilePath ?? currentFilePath, defaultValue);
         }
 
         /// <inheritdoc />
@@ -244,8 +251,9 @@ namespace MIISHandler.Runtime
             if (path.StartsWith("/", StringComparison.Ordinal))
                 return VirtualPathHelper.Combine("/", path.Substring(1));
 
-            string baseLocal = currentLocalPath ?? _currentLocalPath ?? _basePath;
-            string currentFolder = VirtualPathHelper.GetDirectory(baseLocal);
+            string currentFolder = currentLocalPath != null
+                ? VirtualPathHelper.GetDirectory(currentLocalPath)
+                : CurrentPageDirectoryUrl;
             return VirtualPathHelper.Combine(currentFolder, path);
         }
 

@@ -101,6 +101,9 @@ namespace MIIS.Cli
                     case "--no-assets":
                         options.CopyAssets = false;
                         break;
+                    case "--clean-urls":
+                        options.CleanUrls = true;
+                        break;
                     case "--verbose":
                     case "-v":
                         options.Verbose = true;
@@ -168,6 +171,7 @@ namespace MIIS.Cli
             Console.WriteLine("  --cache-file <path>      Incremental build manifest path (default: <outDir>/.miis-cache.json)");
             Console.WriteLine("  --clean                  Ignore incremental cache and perform full rebuild");
             Console.WriteLine("  --no-assets              Skip copying static assets");
+            Console.WriteLine("  --clean-urls             Omit .html extension in generated URLs (files still emit as .html)");
             Console.WriteLine("  -v, --verbose            Print detailed render/skip/delete logs");
         }
     }

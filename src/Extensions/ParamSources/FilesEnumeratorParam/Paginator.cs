@@ -16,11 +16,24 @@ namespace MIISFilesEnumeratorFMS
         /// <summary>Default flat-file pagination route pattern relative to the current page's directory.</summary>
         public const string DefaultPageUrlFormat = "page/{page}.html";
 
+        /// <summary>Default flat-file tag route pattern relative to the current page's directory.</summary>
+        public const string DefaultTagRoute = "tag/{slug}.html";
+
+        /// <summary>Default flat-file category route pattern relative to the current page's directory.</summary>
+        public const string DefaultCategRoute = "categ/{slug}.html";
+
+        /// <summary>Default flat-file paginated tag route pattern (pages 2..N) relative to the current page's directory.</summary>
+        public const string DefaultTagPageUrlFormat = "tag/{slug}/page/{page}.html";
+
+        /// <summary>Default flat-file paginated category route pattern (pages 2..N) relative to the current page's directory.</summary>
+        public const string DefaultCategPageUrlFormat = "categ/{slug}/page/{page}.html";
+
         private readonly string _baseDirUrl;
+        private readonly string _firstPageUrl;
 
         /// <summary>Initializes a paginator with the default page URL route (<c>page/{page}.html</c>).</summary>
         public Paginator(IEnumerable<MIISFile> allFiles, int currentPage, int pageSize)
-            : this(allFiles, currentPage, pageSize, "/", DefaultPageUrlFormat)
+            : this(allFiles, currentPage, pageSize, "/", DefaultPageUrlFormat, null)
         {
         }
 
@@ -34,11 +47,27 @@ namespace MIISFilesEnumeratorFMS
         /// <param name="baseDirUrl">Virtual directory URL of the paginated page (e.g. <c>/posts/</c>).</param>
         /// <param name="pageUrlFormat">Route pattern containing <c>{page}</c> (defaults to <c>page/{page}.html</c>).</param>
         public Paginator(IEnumerable<MIISFile> allFiles, int currentPage, int pageSize, string baseDirUrl, string pageUrlFormat)
+            : this(allFiles, currentPage, pageSize, baseDirUrl, pageUrlFormat, null)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a paginator with explicit base directory URL, route template for pages 2..N, and optional
+        /// page-1 route override (used for category/tag pagination where page 1 is <c>categ/{slug}.html</c> or <c>tag/{slug}.html</c>).
+        /// </summary>
+        /// <param name="allFiles">All matching published files in display order.</param>
+        /// <param name="currentPage">1-based page number to slice.</param>
+        /// <param name="pageSize">Items per page (defaults to 10 when 0).</param>
+        /// <param name="baseDirUrl">Virtual directory URL of the paginated page (e.g. <c>/posts/</c>).</param>
+        /// <param name="pageUrlFormat">Route pattern containing <c>{page}</c> (defaults to <c>page/{page}.html</c>).</param>
+        /// <param name="firstPageUrl">Optional relative URL for page 1 (e.g. <c>categ/guides.html</c>); when null/empty, page 1 uses <paramref name="pageUrlFormat"/>.</param>
+        public Paginator(IEnumerable<MIISFile> allFiles, int currentPage, int pageSize, string baseDirUrl, string pageUrlFormat, string firstPageUrl)
         {
             if (pageSize == 0) pageSize = 10;
             this.PerPage = pageSize < 0 ? Math.Abs(pageSize) : pageSize;
             _baseDirUrl = VirtualPathHelper.AppendTrailingSlash(string.IsNullOrWhiteSpace(baseDirUrl) ? "/" : baseDirUrl);
             this.PageUrlFormat = string.IsNullOrWhiteSpace(pageUrlFormat) ? DefaultPageUrlFormat : pageUrlFormat.Trim().TrimStart('/');
+            _firstPageUrl = string.IsNullOrWhiteSpace(firstPageUrl) ? null : firstPageUrl.Trim().TrimStart('/');
 
             //Number of files
             this.TotalFiles = allFiles.Count();
@@ -116,9 +145,12 @@ namespace MIISFilesEnumeratorFMS
             }
         }
 
-        /// <summary>Builds the flat-file URL for a specific 1-based <paramref name="pageNumber"/> (e.g. <c>/posts/page/2.html</c>).</summary>
+        /// <summary>Builds the flat-file URL for a specific 1-based <paramref name="pageNumber"/> (e.g. <c>/posts/page/2.html</c> or <c>/posts/categ/guides.html</c>).</summary>
         public string GetPageUrl(int pageNumber)
         {
+            if (pageNumber == 1 && !string.IsNullOrEmpty(_firstPageUrl))
+                return VirtualPathHelper.Combine(_baseDirUrl, _firstPageUrl);
+
             string rel = this.PageUrlFormat.Replace("{page}", pageNumber.ToString());
             return VirtualPathHelper.Combine(_baseDirUrl, rel);
         }

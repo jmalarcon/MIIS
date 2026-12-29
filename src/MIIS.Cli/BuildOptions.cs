@@ -32,6 +32,12 @@ namespace MIIS.Cli
         /// <summary>When <c>true</c> (default), copies non-page static assets (CSS, JS, images, fonts) to <see cref="OutputDir"/>.</summary>
         public bool CopyAssets { get; set; } = true;
 
+        /// <summary>
+        /// When <c>true</c>, generated HTML URLs (<c>{{url}}</c>, <c>MIISFile.URL</c>, <c>tag_url</c>, <c>categ_url</c>, and <c>paginator.*_url</c>)
+        /// omit the trailing <c>.html</c> extension while still emitting <c>.html</c> files on disk (for hosts with clean/extensionless URLs).
+        /// </summary>
+        public bool CleanUrls { get; set; }
+
         /// <summary>When <c>true</c>, logs per-page render, skip, invalidation, delete, and asset actions.</summary>
         public bool Verbose { get; set; }
 

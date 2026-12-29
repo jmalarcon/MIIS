@@ -21,8 +21,10 @@ namespace MIIS.Cli
     public sealed class StaticSiteBuilder
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
-        private const string DefaultTagRoute = "tag/{slug}.html";
-        private const string DefaultCategRoute = "categ/{slug}.html";
+        private const string DefaultTagRoute = Paginator.DefaultTagRoute;
+        private const string DefaultCategRoute = Paginator.DefaultCategRoute;
+        private const string DefaultTagPageRoute = Paginator.DefaultTagPageUrlFormat;
+        private const string DefaultCategPageRoute = Paginator.DefaultCategPageUrlFormat;
 
         /// <summary>
         /// Executes a static site build (incremental by default, or full when <see cref="BuildOptions.Clean"/> is set
@@ -64,7 +66,8 @@ namespace MIIS.Cli
                 sourceRoot,
                 options.BaseUrl,
                 options.BasePath,
-                extDirs);
+                extDirs,
+                options.CleanUrls);
 
             using (MIISRuntimeContext.Use(runtime))
             {
@@ -210,11 +213,17 @@ namespace MIIS.Cli
                         result.Errors.Add(err);
                         log?.WriteLine($"[error] {err}");
                     }
+                    finally
+                    {
+                        runtime.SetCurrentPage(null);
+                    }
                 }
 
                 // Pass 2: Render or skip planned pagination, tag, and category variants with granular filtered-folder invalidation.
-                foreach (PlannedVariant variant in plannedVariants)
+                // Paginated tag/category variants (page 1) dynamically enqueue their sub-pages 2..TotalPages into plannedVariants.
+                for (int i = 0; i < plannedVariants.Count; i++)
                 {
+                    PlannedVariant variant = plannedVariants[i];
                     activeVariantOutputs.Add(variant.OutputRelativePath);
                     prevVariants.TryGetValue(variant.OutputRelativePath, out VariantManifestEntry prevVar);
 
@@ -224,6 +233,11 @@ namespace MIIS.Cli
                         result.SkippedPages.Add(variant.OutputRelativePath);
                         if (options.Verbose)
                             log?.WriteLine($"[skip-variant] {variant.OutputRelativePath}");
+
+                        if (variant.AllowPagination && !variant.PageNumber.HasValue && prevVar.TotalPages > 1)
+                        {
+                            EnqueueTaxonomySubPages(variant, prevVar.TotalPages, claimedOutputs, plannedVariants, options.Verbose, log);
+                        }
                         continue;
                     }
                     else if (options.Verbose && prevVar != null && !forceFullRebuild)
@@ -235,7 +249,11 @@ namespace MIIS.Cli
                     try
                     {
                         string variantRawUrl = VirtualPathHelper.Combine(runtime.BasePath, variant.OutputRelativePath);
+                        if (options.CleanUrls)
+                            variantRawUrl = VirtualPathHelper.StripHtmlExtension(variantRawUrl);
                         var qs = new NameValueCollection { [variant.Kind] = variant.QueryValue };
+                        if (variant.PageNumber.HasValue)
+                            qs["page"] = variant.PageNumber.Value.ToString(CultureInfo.InvariantCulture);
                         runtime.SetCurrentPage(variant.SourceFullPath, variantRawUrl, qs);
 
                         var md = new MarkdownFile(variant.SourceFullPath);
@@ -250,18 +268,36 @@ namespace MIIS.Cli
                         string outputHash = FileHasher.HashString(html);
                         string sourceHash = hasher.HashFile(variant.SourceFullPath);
 
+                        int detectedTotalPages = (variant.AllowPagination && !variant.PageNumber.HasValue && md.DetectedPaginator != null && md.DetectedPaginator.TotalPages > 1)
+                            ? md.DetectedPaginator.TotalPages
+                            : 0;
+
                         result.RenderedPages.Add(variant.OutputRelativePath);
                         newManifest.Variants.Add(BuildVariantManifestEntry(
-                            variant, sourceHash, outputHash, md, sourceRoot, hasher, buildNowLocal));
+                            variant, sourceHash, outputHash, detectedTotalPages, md, sourceRoot, hasher, buildNowLocal));
+
+                        if (detectedTotalPages > 1)
+                        {
+                            EnqueueTaxonomySubPages(variant, detectedTotalPages, claimedOutputs, plannedVariants, options.Verbose, log);
+                        }
 
                         if (options.Verbose)
-                            log?.WriteLine($"[render-variant] {variant.SourceRelativePath}?{variant.Kind}={variant.QueryValue} -> {variant.OutputRelativePath}");
+                        {
+                            string qsDisplay = variant.PageNumber.HasValue
+                                ? $"{variant.Kind}={variant.QueryValue}&page={variant.PageNumber.Value}"
+                                : $"{variant.Kind}={variant.QueryValue}";
+                            log?.WriteLine($"[render-variant] {variant.SourceRelativePath}?{qsDisplay} -> {variant.OutputRelativePath}");
+                        }
                     }
                     catch (Exception ex)
                     {
                         string err = $"Error rendering variant '{variant.OutputRelativePath}' (from '{variant.SourceRelativePath}'): {ex.Message}";
                         result.Errors.Add(err);
                         log?.WriteLine($"[error] {err}");
+                    }
+                    finally
+                    {
+                        runtime.SetCurrentPage(null);
                     }
                 }
 
@@ -330,7 +366,9 @@ namespace MIIS.Cli
 
             // Automatic pagination whenever PaginatorForFolder executed (unless StaticPagination: false).
             string staticPaginationFlag = FieldValuesHelper.GetFieldValue("StaticPagination", md, "true");
-            if (md.DetectedPaginator != null && md.DetectedPaginator.TotalPages > 0 && !IsFalsy(staticPaginationFlag))
+            bool paginationAllowed = !IsFalsy(staticPaginationFlag);
+            cfg.AllowTaxonomyPagination = paginationAllowed;
+            if (md.DetectedPaginator != null && md.DetectedPaginator.TotalPages > 0 && paginationAllowed)
             {
                 cfg.HasPagination = true;
                 cfg.PaginatorFolder = md.DetectedPaginator.FolderPath;
@@ -352,12 +390,23 @@ namespace MIIS.Cli
                 cfg.TagsTopOnly = md.DetectedTags.TopOnly;
                 cfg.TagsIncludeDefault = md.DetectedTags.IncludeDefaultFiles;
                 cfg.TagRoute = FieldValuesHelper.GetFieldValue("StaticTagRoute", md, DefaultTagRoute);
-                cfg.TagSlugs = md.DetectedTags.Values
-                    .Select(SlugHelper.Slugify)
-                    .Where(s => !string.IsNullOrEmpty(s))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                cfg.TagPageRoute = FieldValuesHelper.GetFieldValue("StaticTagPageRoute", md, DefaultTagPageRoute);
+                var tagLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string rawValue in md.DetectedTags.Values)
+                {
+                    if (string.IsNullOrWhiteSpace(rawValue)) continue;
+                    string trimmed = rawValue.Trim();
+                    string slug = SlugHelper.Slugify(trimmed);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    if (!tagLabels.ContainsKey(slug))
+                        tagLabels[slug] = trimmed;
+                }
+                cfg.TagSlugs = tagLabels.Keys
                     .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
                     .ToList();
+                cfg.TagLabels = new Dictionary<string, string>();
+                foreach (string slug in cfg.TagSlugs)
+                    cfg.TagLabels[slug] = tagLabels[slug];
                 any = true;
             }
 
@@ -372,12 +421,23 @@ namespace MIIS.Cli
                 cfg.CategoriesTopOnly = md.DetectedCategories.TopOnly;
                 cfg.CategoriesIncludeDefault = md.DetectedCategories.IncludeDefaultFiles;
                 cfg.CategRoute = FieldValuesHelper.GetFieldValue("StaticCategRoute", md, DefaultCategRoute);
-                cfg.CategorySlugs = md.DetectedCategories.Values
-                    .Select(SlugHelper.Slugify)
-                    .Where(s => !string.IsNullOrEmpty(s))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                cfg.CategPageRoute = FieldValuesHelper.GetFieldValue("StaticCategPageRoute", md, DefaultCategPageRoute);
+                var categLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string rawValue in md.DetectedCategories.Values)
+                {
+                    if (string.IsNullOrWhiteSpace(rawValue)) continue;
+                    string trimmed = rawValue.Trim();
+                    string slug = SlugHelper.Slugify(trimmed);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    if (!categLabels.ContainsKey(slug))
+                        categLabels[slug] = trimmed;
+                }
+                cfg.CategorySlugs = categLabels.Keys
                     .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
                     .ToList();
+                cfg.CategoryLabels = new Dictionary<string, string>();
+                foreach (string slug in cfg.CategorySlugs)
+                    cfg.CategoryLabels[slug] = categLabels[slug];
                 any = true;
             }
 
@@ -407,9 +467,10 @@ namespace MIIS.Cli
                 string route = string.IsNullOrWhiteSpace(cfg.PageRoute) ? Paginator.DefaultPageUrlFormat : cfg.PageRoute.Trim().TrimStart('/');
                 for (int pageNum = 1; pageNum <= cfg.PaginatorTotalPages; pageNum++)
                 {
-                    string outRel = CombineRelativeOutput(relDir, route.Replace("{page}", pageNum.ToString(CultureInfo.InvariantCulture)));
+                    string pageStr = pageNum.ToString(CultureInfo.InvariantCulture);
+                    string outRel = CombineRelativeOutput(relDir, route.Replace("{page}", pageStr));
                     TryAddPlannedVariant(
-                        new PlannedVariant(relSource, pageFullPath, "page", pageNum.ToString(CultureInfo.InvariantCulture), outRel, cfg.PaginatorFolder),
+                        new PlannedVariant(relSource, pageFullPath, "page", pageStr, pageStr, outRel, cfg.PaginatorFolder),
                         claimedOutputs, plannedVariants, verbose, log);
                 }
             }
@@ -417,12 +478,15 @@ namespace MIIS.Cli
             if (cfg.HasTags && cfg.TagSlugs != null)
             {
                 string route = string.IsNullOrWhiteSpace(cfg.TagRoute) ? DefaultTagRoute : cfg.TagRoute.Trim().TrimStart('/');
+                string subRoute = string.IsNullOrWhiteSpace(cfg.TagPageRoute) ? DefaultTagPageRoute : cfg.TagPageRoute.Trim().TrimStart('/');
                 foreach (string slug in cfg.TagSlugs)
                 {
                     if (string.IsNullOrEmpty(slug)) continue;
+                    string label = ResolveTaxonomyLabel(cfg.TagLabels, slug);
                     string outRel = CombineRelativeOutput(relDir, route.Replace("{slug}", slug));
                     TryAddPlannedVariant(
-                        new PlannedVariant(relSource, pageFullPath, "tag", slug, outRel, cfg.TagsFolder),
+                        new PlannedVariant(relSource, pageFullPath, "tag", slug, label, outRel, cfg.TagsFolder,
+                            pageNumber: null, allowPagination: cfg.AllowTaxonomyPagination, subPageRoute: subRoute),
                         claimedOutputs, plannedVariants, verbose, log);
                 }
             }
@@ -430,14 +494,62 @@ namespace MIIS.Cli
             if (cfg.HasCategories && cfg.CategorySlugs != null)
             {
                 string route = string.IsNullOrWhiteSpace(cfg.CategRoute) ? DefaultCategRoute : cfg.CategRoute.Trim().TrimStart('/');
+                string subRoute = string.IsNullOrWhiteSpace(cfg.CategPageRoute) ? DefaultCategPageRoute : cfg.CategPageRoute.Trim().TrimStart('/');
                 foreach (string slug in cfg.CategorySlugs)
                 {
                     if (string.IsNullOrEmpty(slug)) continue;
+                    string label = ResolveTaxonomyLabel(cfg.CategoryLabels, slug);
                     string outRel = CombineRelativeOutput(relDir, route.Replace("{slug}", slug));
                     TryAddPlannedVariant(
-                        new PlannedVariant(relSource, pageFullPath, "categ", slug, outRel, cfg.CategoriesFolder),
+                        new PlannedVariant(relSource, pageFullPath, "categ", slug, label, outRel, cfg.CategoriesFolder,
+                            pageNumber: null, allowPagination: cfg.AllowTaxonomyPagination, subPageRoute: subRoute),
                         claimedOutputs, plannedVariants, verbose, log);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Enqueues paginated sub-pages (<c>2..totalPages</c>) for a tag or category page-1 variant
+        /// into <paramref name="plannedVariants"/> so they are rendered, skipped, or collision-checked in Pass 2.
+        /// </summary>
+        private static void EnqueueTaxonomySubPages(
+            PlannedVariant parentVariant,
+            int totalPages,
+            HashSet<string> claimedOutputs,
+            List<PlannedVariant> plannedVariants,
+            bool verbose,
+            TextWriter log)
+        {
+            if (totalPages <= 1)
+                return;
+
+            string relDir = GetRelativeDirPrefix(parentVariant.SourceRelativePath);
+            string defaultRoute = string.Equals(parentVariant.Kind, "tag", StringComparison.OrdinalIgnoreCase)
+                ? DefaultTagPageRoute
+                : DefaultCategPageRoute;
+            string route = string.IsNullOrWhiteSpace(parentVariant.SubPageRoute)
+                ? defaultRoute
+                : parentVariant.SubPageRoute.Trim().TrimStart('/');
+
+            for (int pageNum = 2; pageNum <= totalPages; pageNum++)
+            {
+                string resolved = route
+                    .Replace("{slug}", parentVariant.Slug)
+                    .Replace("{page}", pageNum.ToString(CultureInfo.InvariantCulture));
+                string outRel = CombineRelativeOutput(relDir, resolved);
+                TryAddPlannedVariant(
+                    new PlannedVariant(
+                        parentVariant.SourceRelativePath,
+                        parentVariant.SourceFullPath,
+                        parentVariant.Kind,
+                        parentVariant.Slug,
+                        parentVariant.QueryValue,
+                        outRel,
+                        parentVariant.TargetFolder,
+                        pageNumber: pageNum,
+                        allowPagination: false,
+                        subPageRoute: null),
+                    claimedOutputs, plannedVariants, verbose, log);
             }
         }
 
@@ -550,7 +662,8 @@ namespace MIIS.Cli
 
             if (!string.Equals(entry.SourceRelativePath, planned.SourceRelativePath, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(entry.Kind, planned.Kind, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(entry.QueryValue, planned.QueryValue, StringComparison.OrdinalIgnoreCase))
+                || !string.Equals(entry.QueryValue, planned.QueryValue, StringComparison.Ordinal)
+                || entry.PageNumber != planned.PageNumber)
             {
                 reason = "variant-spec-changed";
                 return false;
@@ -721,6 +834,7 @@ namespace MIIS.Cli
             PlannedVariant variant,
             string sourceHash,
             string outputHash,
+            int totalPages,
             MarkdownFile md,
             string sourceRoot,
             FileHasher hasher,
@@ -733,6 +847,8 @@ namespace MIIS.Cli
                 SourceHash = sourceHash,
                 Kind = variant.Kind,
                 QueryValue = variant.QueryValue,
+                PageNumber = variant.PageNumber,
+                TotalPages = totalPages,
                 OutputHash = outputHash,
                 DisableCache = md.IsCacheDisabled
             };
@@ -745,7 +861,7 @@ namespace MIIS.Cli
                 entry.FileDependencies, entry.ProbedFileDependencies, entry.FolderDependencies,
                 taxonomyFilterFolder: isTaxonomy ? variant.TargetFolder : null,
                 filterKind: isTaxonomy ? variant.Kind : null,
-                filterSlug: isTaxonomy ? variant.QueryValue : null);
+                filterSlug: isTaxonomy ? variant.Slug : null);
 
             return entry;
         }
@@ -866,8 +982,10 @@ namespace MIIS.Cli
             var sb = new StringBuilder();
             sb.Append("baseUrl=").Append(runtime.BaseUrl).Append('\n');
             sb.Append("basePath=").Append(runtime.BasePath).Append('\n');
+            sb.Append("cleanUrls=").Append(runtime.OmitHtmlExtensionInUrls ? "1" : "0").Append('\n');
             sb.Append("naming=").Append(FieldValuesHelper.GetFieldValue("naming", null, "ruby")).Append('\n');
             sb.Append("dateformat=").Append(FieldValuesHelper.GetFieldValue("dateformat", null, "csharp")).Append('\n');
+            sb.Append("outputMapping=4\n");
 
             var dlls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string dir in runtime.GetExtensionDirectories())
@@ -971,6 +1089,13 @@ namespace MIIS.Cli
             }
         }
 
+        private static string ResolveTaxonomyLabel(Dictionary<string, string> labels, string slug)
+        {
+            if (labels != null && labels.TryGetValue(slug, out string label) && !string.IsNullOrWhiteSpace(label))
+                return label;
+            return slug;
+        }
+
         private static string GetRelativeDirPrefix(string relSource)
         {
             int idx = relSource.LastIndexOf('/');
@@ -1004,24 +1129,36 @@ namespace MIIS.Cli
                 string sourceRelativePath,
                 string sourceFullPath,
                 string kind,
+                string slug,
                 string queryValue,
                 string outputRelativePath,
-                string targetFolder)
+                string targetFolder,
+                int? pageNumber = null,
+                bool allowPagination = false,
+                string subPageRoute = null)
             {
                 SourceRelativePath = sourceRelativePath;
                 SourceFullPath = sourceFullPath;
                 Kind = kind;
+                Slug = slug;
                 QueryValue = queryValue;
                 OutputRelativePath = outputRelativePath;
                 TargetFolder = targetFolder;
+                PageNumber = pageNumber;
+                AllowPagination = allowPagination;
+                SubPageRoute = subPageRoute;
             }
 
             public string SourceRelativePath { get; }
             public string SourceFullPath { get; }
             public string Kind { get; }
+            public string Slug { get; }
             public string QueryValue { get; }
             public string OutputRelativePath { get; }
             public string TargetFolder { get; }
+            public int? PageNumber { get; }
+            public bool AllowPagination { get; }
+            public string SubPageRoute { get; }
         }
     }
 }

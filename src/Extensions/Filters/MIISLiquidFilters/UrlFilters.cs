@@ -101,6 +101,8 @@ namespace MIISHandler.Filters
 
             string slug = SlugHelper.Slugify(label);
             string rel = route.Trim().TrimStart('/').Replace("{slug}", slug);
+            if (runtime.OmitHtmlExtensionInUrls)
+                rel = VirtualPathHelper.StripHtmlExtension(rel);
             return VirtualPathHelper.Combine(baseDir, rel);
         }
 

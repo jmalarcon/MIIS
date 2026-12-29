@@ -72,12 +72,18 @@ namespace MIISHandler.FMSources
 
                 //Get all the different categories in the published files (if any)
                 HashSet<string> hCategs = new HashSet<string>();
+                var displayCategs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (MIISFile mf in publishedFilesProxies)
                 {
                     hCategs.UnionWith(mf.Categories);
+                    foreach (string raw in mf.GetRawCategories())
+                    {
+                        if (!displayCategs.ContainsKey(raw))
+                            displayCategs[raw] = raw;
+                    }
                 }
 
-                categNames = hCategs.ToList();
+                categNames = displayCategs.Values.ToList();
 
                 //Get the number of files in each category
                 categs = (from c in hCategs

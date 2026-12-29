@@ -254,8 +254,10 @@ namespace MIIS.Tests
             if (string.Equals(sourceRel, "posts/index.md", StringComparison.OrdinalIgnoreCase))
             {
                 Assert.Contains("href=\"/posts/cli-ref-add.md\"", iisHtml);
+                Assert.Contains("href=\"/posts/tag/reference\"", iisHtml);
                 string mapped = Regex.Replace(iisHtml, @"href=""(/posts/[^""]+)\.md""", "href=\"$1.html\"");
                 mapped = mapped.Replace("href=\"/posts/atom.mdh\"", "href=\"/posts/atom.xml\"");
+                mapped = Regex.Replace(mapped, @"href=""(/posts/(?:tag|categ)/[^""]+)""", "href=\"$1.html\"");
                 return mapped;
             }
 
