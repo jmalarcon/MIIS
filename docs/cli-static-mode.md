@@ -25,7 +25,7 @@ Options:
 
 `SiteDiscoverer` (`src/MIIS.Cli/SiteDiscoverer.cs`) enforces MIIS conventions:
 
-- **Source pages**: `.md` and `.mdh` files outside `TemplatesBasePath` (`~/Templates/` by default), skipping files or directories prefixed with `_` (e.g. `_data/`, `_pagination.md`, `_atom.mdh`) and ignored directories (`bin`, `obj`, `Properties`, `.git`, `.vs`, `node_modules`).
+- **Source pages**: `.md` and `.mdh` files outside `TemplatesBasePath` (`~/Templates/` by default), skipping `_`-prefixed directories (e.g. `_data/`) and ignored directories (`bin`, `obj`, `Properties`, `.git`, `.vs`, `node_modules`). Files prefixed with `_` emit standalone output (matching IIS) unless marked `Published: false` or `IsComponent: true`, while remaining excluded from folder listings (`FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, `CategsFromFolder`), just like files setting `Listed: false` in Front-Matter (never inherited from `Web.config`).
 - **Unpublished & component pages**: pages with `IsPublished == false` (e.g. `Published: false` on `*fragment` files or future `Date`) or `IsComponent == true` do not emit standalone output files; any previously generated output for them is deleted.
 - **Output extension mapping**: determined from Front-Matter `MIME` — `*xml*` → `.xml`, `*json*` → `.json`, `text/plain` → `.txt`, default → `.html`.
 - **Static assets**: copies non-source files (excluding `.md`, `.mdh`, `.cs`, `.csproj`, `.user`, `.pdb`, `.config`, `.sln`, `.suo`, and `.html`/`.htm` layouts inside `TemplatesBasePath`). Underscore directories are skipped outside `TemplatesBasePath` (e.g. `_data/`) but preserved inside it (e.g. `Templates/_common_fonts/`). Unchanged assets are skipped.

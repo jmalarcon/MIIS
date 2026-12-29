@@ -32,7 +32,7 @@ miis-cli build --source "<siteDir>" --output $out --clean -v
 
 - Pass `-e "<extDir>"` if custom extension DLLs live outside `<siteDir>\bin`. Pass `--base-url` / `--base-path` when testing production URLs or subfolder hosting.
 - Inspect the emitted files in `$out`:
-  1. Every expected published page (and any automatic `page/<N>.html`, `tag/<slug>.html`, `categ/<slug>.html` variants) exists with the right extension (`.html`, `.xml`, `.json`, `.txt`); `_`-prefixed files, `Published: false`, future-dated, and `IsComponent: true` files are absent.
+  1. Every expected published page (and any automatic `page/<N>.html`, `tag/<slug>.html`, `categ/<slug>.html` variants) exists with the right extension (`.html`, `.xml`, `.json`, `.txt`); `_`-prefixed directories (e.g. `_data/`), `Published: false`, future-dated, and `IsComponent: true` files are absent.
   2. No unresolved markers or errors remain (`Liquid error`, `File not found`, `Error loading`, `<!-- Include file`, raw `~/` or `%7E/`).
   3. Edited content, layout structure, and links/assets match the request.
 - Remove `$out` after verification.
@@ -46,7 +46,7 @@ Every MIIS edit depends on these engine rules:
 - **Config precedence**: Front-Matter overrides `Web.config` `<appSettings>` `MIIS:<name>`, which overrides `<name>`, which falls back to engine defaults. Subfolder `Web.config` overrides parent folders. `TemplatesBasePath`, `naming`, and `dateformat` are read from `Web.config` only.
 - **Liquid before Markdig**: DotLiquid evaluates raw content *before* Markdig converts `.md` to HTML (`.mdh` skips Markdig). Code blocks in `.md` must be fenced (```` ``` ````) — indented code blocks are disabled so injected HTML stays intact.
 - **Virtual paths**: write site-root paths with `~/` (e.g. `~/CSS/site.css`, `~/posts/`) so both IIS virtual directories and `miis-cli --base-path` rewrite them consistently.
-- **Dual IIS + static compatibility**: use unified flat-file URL helpers (`paginator.previous_page_url`, `paginator.next_page_url`, `paginator.page_urls`, `tag_url`, `categ_url`) paired with the 3-rule IIS `<rewrite>` block in `Web.config` so pagination, tags, and categories use identical URLs on IIS and static hosts. Avoid cookies, auth fields, or ad-hoc query strings for core navigation. Keep non-standalone data/partials in `_`-prefixed files/folders or mark them `Published: false` / `IsComponent: true`.
+- **Dual IIS + static compatibility**: use unified flat-file URL helpers (`paginator.previous_page_url`, `paginator.next_page_url`, `paginator.page_urls`, `tag_url`, `categ_url`) paired with the 3-rule IIS `<rewrite>` block in `Web.config` so pagination, tags, and categories use identical URLs on IIS and static hosts. Avoid cookies, auth fields, or ad-hoc query strings for core navigation. Keep non-standalone data/partials in `_`-prefixed folders (e.g. `_data/`) or mark them `Published: false` / `IsComponent: true`; set `Listed: false` on standalone pages (such as feeds or pagination pages) that should not appear in folder listings.
 
 ## Reference Pointers
 

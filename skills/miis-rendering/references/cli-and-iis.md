@@ -21,7 +21,7 @@ Run `miis-cli build --help` if checking for newer flags.
 ## 2. Static Discovery, Output Mapping, and Assets
 
 - **Rendered pages**: `.md` and `.mdh` outside `TemplatesBasePath` (`~/Templates/`), skipping:
-  - Files or directories starting with `_` (e.g. `_data/`, `_pagination.md`, `_atom.mdh`).
+  - Directories starting with `_` (e.g. `_data/`). Files starting with `_` emit standalone output (matching IIS) unless marked `Published: false` or `IsComponent: true`, while remaining excluded from folder listings (`FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, `CategsFromFolder`).
   - Ignored directories: `bin`, `obj`, `Properties`, `.git`, `.vs`, `node_modules`.
   - Pages with `Published: false`, future `Date`, or `IsComponent: true` (any stale output for them is deleted).
 - **Output extension** (from Front-Matter `MIME`):
@@ -122,6 +122,6 @@ Both modes share the rendering engine through `IMIISRuntimeContext` (`MIISRuntim
 | `HttpStatusCode` | Sets HTTP response status | Ignored (file still emits if published) |
 | Custom extensions | Auto-loaded from `bin/` | Auto-loaded from `<siteDir>/bin` + `-e` dirs |
 
-To keep a feed or special file working in *both* IIS and `miis-cli`, name it without a leading `_` (e.g. `atom.mdh` with `TemplateName: raw` and `MIME: application/atom+xml` → `atom.xml`, as in `src/Tests/posts/`).
+For feeds or special standalone pages (e.g. `atom.mdh` with `TemplateName: raw`, `MIME: application/atom+xml`, and `Listed: false` → `atom.xml`, as in `src/Tests/posts/`), set `Listed: false` in Front-Matter so they emit standalone output in both IIS and `miis-cli` without appearing in folder listings.
 
 **Automated parity & incremental tests**: after building `src/MIIS.sln` with MSBuild, run `dotnet test src/MIIS.Tests/MIIS.Tests.csproj --no-build`.

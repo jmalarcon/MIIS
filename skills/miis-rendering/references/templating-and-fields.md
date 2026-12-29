@@ -18,7 +18,7 @@
 - **Mandatory placeholder**: every non-include layout must contain `{{content}}` (case-insensitive).
 - **Template inheritance**: add Front-Matter `layout: parent.html` at the top of a child layout (path relative to the child's directory). The child's body replaces `{{content}}` in the parent.
 - **`$includes`**: `{{$includes/header.html}}` inside a layout inlines raw file contents relative to that layout's directory before Liquid runs. Guarded against circular references; missing files emit `<!-- Include file '...' not found -->`.
-- **`*fragments`**: `{{*-toc}}` inside a layout looks in the *current page's directory* for `<fileNameNoExt>-toc.<sameExt>` (falling back to the other `.md`/`.mdh` extension). Missing fragments resolve to empty string. Mark fragment files `Published: false` (or prefix with `_` if appropriate) so they do not emit standalone pages.
+- **`*fragments`**: `{{*-toc}}` inside a layout looks in the *current page's directory* for `<fileNameNoExt>-toc.<sameExt>` (falling back to the other `.md`/`.mdh` extension). Missing fragments resolve to empty string. Mark fragment files `Published: false` so they return 404 in IIS and do not emit standalone pages in `miis-cli`.
 
 ## 3. Well-Known & Special Front-Matter Fields
 
@@ -28,6 +28,7 @@ Case-insensitive in Front-Matter and Liquid (`{{title}}` == `{{Title}}`).
 - **Request-bound**: `domain`, `baseurl`, `url`, `urlnoext`, `isauthenticated`, `authtype`, `username`, `clientip`.
 - **Control fields**:
   - `Published`: falsy (`0`, `false`, `no`) or future `Date` → 404 in IIS, omitted in `miis-cli`.
+  - `Listed`: Front-Matter only (default `true`; never inherited from `Web.config`); `false` excludes the page from `FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, and `CategsFromFolder` while still serving it in IIS and emitting its standalone output in `miis-cli`.
   - `IsComponent`: Front-Matter only (`true`/`1`/`yes`); tells FPFs to render the file with its `Layout` (`FinalHtml`). Omitted as a standalone page in `miis-cli`.
   - `MIME`: Front-Matter only (default `text/html`); controls IIS `Content-Type` and `miis-cli` output extension.
   - `HttpStatusCode`: Front-Matter only (default `200`, IIS only).
@@ -49,13 +50,13 @@ Pick the mechanism that fits the context:
 
 Invoke FM sources in Front-Matter or `Web.config` as `key: !!SourceName arg1 arg2`:
 
-- `!!FilesFromFolder <folder> [topOnly=true] [includeDefFiles=false]` — published `.md`/`.mdh` as `List<MIISFile>` sorted by `Date` desc; skips `_`-prefixed files and `index`/`default` unless `includeDefFiles` is truthy. Filters by `tag`/`categ` query-string values case-insensitively by exact value **or** `SlugHelper.Slugify(...)` (in both IIS and static tag/category variants).
+- `!!FilesFromFolder <folder> [topOnly=true] [includeDefFiles=false]` — published `.md`/`.mdh` as `List<MIISFile>` sorted by `Date` desc; skips `Listed: false` files, `_`-prefixed files, and `index`/`default` unless `includeDefFiles` is truthy. Filters by `tag`/`categ` query-string values case-insensitively by exact value **or** `SlugHelper.Slugify(...)` (in both IIS and static tag/category variants).
 - `!!PaginatorForFolder <folder> [topOnly] [includeDefFiles]` — returns `Paginator` (`files`/`posts`, `per_page`, `total_files`/`total_posts`, `total_pages`, `page`, `previous_page`, `next_page`, `previous_page_url`, `next_page_url`, `page_urls`, `page_url_format`). Page size comes from `paginate` field (default `10`). Throws 404 if `page` is out of range.
-- `!!TagsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}`.
-- `!!CategsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}`.
+- `!!TagsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}` (excludes `Listed: false` and `_`-prefixed files).
+- `!!CategsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}` (excludes `Listed: false` and `_`-prefixed files).
 - `!!DataFromFile <filePath>` — loads a single `.md`/`.mdh`/`.yml` file as a `MIISFile` drop.
 
-`MIISFile` properties (use snake_case under default Ruby naming, e.g. `file_name_no_ext`, `url_no_ext`, or PascalCase if `naming: csharp`): `title`, `excerpt`/`description`/`summary`, `html`, `date`, `url`/`id`, `url_no_ext`, `dir`, `file_name`, `file_name_no_ext`, `published`, `categories`/`category`, `tags`, `template_name`, `layout`, plus any Front-Matter key via indexer. In static mode (`IsStaticMode == true`), `url` and `file_name` emit the MIME-mapped output extension while `file_path` stays the physical disk path.
+`MIISFile` properties (use snake_case under default Ruby naming, e.g. `file_name_no_ext`, `url_no_ext`, or PascalCase if `naming: csharp`): `title`, `excerpt`/`description`/`summary`, `html`, `date`, `url`/`id`, `url_no_ext`, `dir`, `file_name`, `file_name_no_ext`, `published`, `listed`, `categories`/`category`, `tags`, `template_name`, `layout`, plus any Front-Matter key via indexer. In static mode (`IsStaticMode == true`), `url` and `file_name` emit the MIME-mapped output extension while `file_path` stays the physical disk path.
 
 **Bundled Liquid filters** (plus standard DotLiquid filters; Ruby naming shown):
 - `where: "prop", value` — case-insensitive match on strings, supports array properties and array values.

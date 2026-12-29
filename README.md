@@ -55,6 +55,7 @@ Pages using `!!PaginatorForFolder`, `!!TagsFromFolder`, or `!!CategsFromFolder` 
 - **Pagination**: `<dir>/page/1.html` .. `<dir>/page/<N>.html` (customize via `StaticPageRoute`; opt out with `StaticPagination: false`)
 - **Tags**: `<dir>/tag/<slug>.html` (customize via `StaticTagRoute`; opt out with `StaticTags: false`)
 - **Categories**: `<dir>/categ/<slug>.html` (customize via `StaticCategRoute`; opt out with `StaticCategs: false`)
+- **Unlisted pages**: add `Listed: false` in Front-Matter for standalone pages (such as feeds or pagination pages) that should emit static output without appearing in folder listings, pagination, tags, or categories.
 
 Use `{{ paginator.next_page_url }}`, `{{ paginator.previous_page_url }}`, `{{ tag | tag_url }}`, and `{{ categ | categ_url }}` in templates so the exact same URLs work on static hosts and on IIS (with the following `Web.config` URL Rewrite rules in the folder):
 
