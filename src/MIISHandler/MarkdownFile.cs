@@ -515,6 +515,20 @@ namespace MIISHandler
             }
         }
 
+        /// <summary>
+        /// Indicates whether this file should appear in folder listings (<c>FilesFromFolder</c>, <c>PaginatorForFolder</c>,
+        /// <c>TagsFromFolder</c>, <c>CategsFromFolder</c>). Read from Front-Matter only (never inherited from <c>Web.config</c>);
+        /// defaults to <c>true</c> unless explicitly set to a falsy value (<c>false</c>, <c>0</c>, <c>no</c>).
+        /// </summary>
+        public bool IsListed
+        {
+            get
+            {
+                string listed = FieldValuesHelper.GetFieldValueFromFM("Listed", this, "1").ToLowerInvariant();
+                return !TypesHelper.IsFalsy(listed);
+            }
+        }
+
         //Determines a special status code to return for the file (default is 200, OK)
         //Valid status codes: https://docs.microsoft.com/en-us/windows/desktop/WinHttp/http-status-codes
         internal int HttpStatusCode

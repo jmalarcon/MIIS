@@ -193,6 +193,26 @@ namespace MIIS.Tests
         }
 
         /// <summary>
+        /// Verifies that <c>Listed: false</c> on <c>posts/atom.mdh</c> and <c>posts/pagination.md</c>
+        /// excludes both helper pages from <c>posts/index.md</c>'s post list in BOTH IIS and CLI modes,
+        /// while still emitting <c>posts/atom.xml</c> and <c>posts/pagination.html</c>.
+        /// </summary>
+        [Fact]
+        public void PostsIndex_ExcludesUnlistedAtomAndPagination_InBothIisAndCli()
+        {
+            string iisHtml = _fixture.IisHost.RenderRequest("posts/index.md", "/posts/");
+            string cliHtml = File.ReadAllText(Path.Combine(_fixture.StaticOutDir, "posts", "index.html"), Encoding.UTF8);
+
+            Assert.DoesNotContain("Sample ATOM feed created with MIIS", iisHtml);
+            Assert.DoesNotContain("Sample pagination of files in this folder", iisHtml);
+            Assert.DoesNotContain("Sample ATOM feed created with MIIS", cliHtml);
+            Assert.DoesNotContain("Sample pagination of files in this folder", cliHtml);
+
+            Assert.True(File.Exists(Path.Combine(_fixture.StaticOutDir, "posts", "atom.xml")));
+            Assert.True(File.Exists(Path.Combine(_fixture.StaticOutDir, "posts", "pagination.html")));
+        }
+
+        /// <summary>
         /// Applies the exact expected static-mode Liquid URL extension mappings for the two fixture pages
         /// that render <c>{{url}}</c> or <c>{{post.URL}}</c>, asserting that IIS output actually emitted the raw source extensions.
         /// </summary>

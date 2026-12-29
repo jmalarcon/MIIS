@@ -29,7 +29,8 @@ namespace MIIS.Cli
 
         /// <summary>
         /// Recursively discovers all candidate <c>.md</c> and <c>.mdh</c> source pages under <paramref name="siteRoot"/>,
-        /// skipping <paramref name="templatesPhysicalRoot"/>, ignored build/VCS folders, and <c>_</c>-prefixed files/folders.
+        /// skipping <paramref name="templatesPhysicalRoot"/>, ignored build/VCS folders, and <c>_</c>-prefixed directories (such as <c>_data/</c>).
+        /// Files whose names start with <c>_</c> are discovered (matching IIS) unless they set <c>Published: false</c> or <c>IsComponent: true</c>.
         /// </summary>
         public static List<string> DiscoverSourcePages(string siteRoot, string templatesPhysicalRoot)
         {
@@ -91,9 +92,6 @@ namespace MIIS.Cli
             foreach (string file in Directory.GetFiles(currentDir))
             {
                 string fileName = Path.GetFileName(file);
-                if (fileName.StartsWith("_", StringComparison.Ordinal))
-                    continue;
-
                 string ext = Path.GetExtension(fileName).ToLowerInvariant();
                 if (ext == MarkdownFile.MARKDOWN_DEF_EXT || ext == MarkdownFile.HTML_EXT)
                     pages.Add(Path.GetFullPath(file));

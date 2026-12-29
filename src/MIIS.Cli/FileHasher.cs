@@ -106,27 +106,33 @@ namespace MIIS.Cli
                 try
                 {
                     var md = new MarkdownFile(file);
-                    isPublished = md.IsPublished;
-                    DateTime pubDate = md.Date;
-                    if (pubDate > nowLocal)
-                    {
-                        futureUtc = pubDate.ToUniversalTime();
-                        if (earliestFutureUtc == null || futureUtc.Value < earliestFutureUtc.Value)
-                            earliestFutureUtc = futureUtc.Value;
-                    }
+                    bool isListed = md.IsListed;
+                    isPublished = md.IsPublished && isListed;
 
-                    var proxy = new MIISFile(md);
-                    foreach (string t in proxy.Tags)
+                    // Only listed files participate in folder listings, future publish scheduling, and taxonomy pages.
+                    if (isListed)
                     {
-                        string slug = SlugHelper.Slugify(t);
-                        if (!string.IsNullOrEmpty(slug))
-                            tagSlugs.Add(slug);
-                    }
-                    foreach (string c in proxy.Categories)
-                    {
-                        string slug = SlugHelper.Slugify(c);
-                        if (!string.IsNullOrEmpty(slug))
-                            categSlugs.Add(slug);
+                        DateTime pubDate = md.Date;
+                        if (pubDate > nowLocal)
+                        {
+                            futureUtc = pubDate.ToUniversalTime();
+                            if (earliestFutureUtc == null || futureUtc.Value < earliestFutureUtc.Value)
+                                earliestFutureUtc = futureUtc.Value;
+                        }
+
+                        var proxy = new MIISFile(md);
+                        foreach (string t in proxy.Tags)
+                        {
+                            string slug = SlugHelper.Slugify(t);
+                            if (!string.IsNullOrEmpty(slug))
+                                tagSlugs.Add(slug);
+                        }
+                        foreach (string c in proxy.Categories)
+                        {
+                            string slug = SlugHelper.Slugify(c);
+                            if (!string.IsNullOrEmpty(slug))
+                                categSlugs.Add(slug);
+                        }
                     }
                 }
                 catch

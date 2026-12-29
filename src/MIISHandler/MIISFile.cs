@@ -167,6 +167,11 @@ namespace MIISHandler
         }
 
         /// <summary>
+        /// Indicates whether this file should be included in folder listings (<c>Listed</c> Front-Matter field, default <c>true</c>).
+        /// </summary>
+        public bool Listed => _md.IsListed;
+
+        /// <summary>
         /// Title of the page
         /// </summary>
         public string Title

@@ -1,6 +1,7 @@
 ---
 title: Sample pagination of files in this folder
 author: JM Alarcon
+Listed: false
 paginator: !!PaginatorForFolder ./
 paginate: 5
 #caching: false

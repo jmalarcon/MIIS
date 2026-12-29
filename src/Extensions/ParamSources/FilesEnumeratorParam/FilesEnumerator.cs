@@ -82,14 +82,14 @@ namespace MIISFilesEnumeratorFMS
         }
 
         /// <summary>
-        /// Returns an IEnumerable list of MIISFiles which only includes published files
+        /// Returns an IEnumerable list of MIISFiles which only includes published and listed (<c>Listed != false</c>) files.
         /// </summary>
-        /// <param name="allFiles">A full lst of files</param>
+        /// <param name="allFiles">A full list of files</param>
         /// <returns></returns>
         public static IEnumerable<MIISFile> OnlyPublished(IEnumerable<MarkdownFile> allFiles)
         {
             return from file in allFiles
-                   where file.IsPublished
+                   where file.IsPublished && file.IsListed
                    select new MIISFile(file);
         }
 
@@ -174,7 +174,7 @@ namespace MIISFilesEnumeratorFMS
         {
             double maxDateSecs = 0;
             var futureFilesDates = from f in allFiles
-                                   where f.Date > DateTime.Now
+                                   where f.IsListed && f.Date > DateTime.Now
                                    select f.Date;
             if (futureFilesDates.Count() > 0)
             {

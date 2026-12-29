@@ -315,5 +315,86 @@ Count={{posts.size}}|Page={{paginator.page}}/{{paginator.total_pages}}|Tags={{ta
             Assert.Contains("posts/tag/tag-1.html", r3.SkippedPages);
             Assert.Contains("posts/categ/cat-1.html", r3.SkippedPages);
         }
+
+        /// <summary>
+        /// Verifies <c>Listed: false</c> excludes a file from <c>FilesFromFolder</c>, <c>PaginatorForFolder</c>,
+        /// <c>TagsFromFolder</c>, and <c>CategsFromFolder</c> while still emitting its standalone output,
+        /// and verifies <c>Listed</c> is read from Front-Matter only (never inherited from <c>Web.config</c>).
+        /// </summary>
+        [Fact]
+        public void ListedFalse_ExcludesFromAllFolderSources_StillEmitsOutput_AndNotInheritedFromWebConfig()
+        {
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "Web.config"), @"<?xml version=""1.0""?>
+<configuration>
+  <appSettings>
+    <add key=""MIIS:Listed"" value=""false"" />
+    <add key=""MIIS:posts"" value=""!!FilesFromFolder ./"" />
+    <add key=""MIIS:tags"" value=""!!TagsFromFolder ./"" />
+    <add key=""MIIS:categs"" value=""!!CategsFromFolder ./"" />
+    <add key=""MIIS:Paginate"" value=""5"" />
+  </appSettings>
+</configuration>");
+
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "index.md"), @"---
+title: Blog
+paginator: !!PaginatorForFolder ./
+---
+Posts={{posts.size}}|Paginated={{paginator.total_files}}|Tags={% for t in tags %}[{{t.name}}]{% endfor %}|Categs={% for c in categs %}[{{c.name}}]{% endfor %}|List={% for p in posts %}[{{p.title}}]{% endfor %}");
+
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "normal.md"),
+                "---\ntitle: Normal Post\ntags: [visible-tag]\ncategories: [visible-cat]\n---\nHello");
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "feed.mdh"),
+                "---\ntitle: Atom Feed\nMIME: application/atom+xml\nListed: false\ntags: [hidden-tag]\ncategories: [hidden-cat]\n---\n<feed/>");
+
+            BuildResult r = RunBuild();
+            Assert.True(r.Success, string.Join(Environment.NewLine, r.Errors));
+
+            // feed.mdh is still emitted as feed.xml
+            Assert.True(File.Exists(Path.Combine(_outDir, "posts", "feed.xml")));
+            Assert.Equal("<feed/>", File.ReadAllText(Path.Combine(_outDir, "posts", "feed.xml")));
+
+            // normal.md IS listed (Web.config MIIS:Listed=false is ignored), while feed.mdh is excluded everywhere
+            string indexHtml = File.ReadAllText(Path.Combine(_outDir, "posts", "index.html"));
+            Assert.Contains("Posts=1|Paginated=1|Tags=[visible-tag]|Categs=[visible-cat]|List=[Normal Post]", indexHtml);
+            Assert.DoesNotContain("hidden-tag", indexHtml);
+            Assert.DoesNotContain("hidden-cat", indexHtml);
+            Assert.False(File.Exists(Path.Combine(_outDir, "posts", "tag", "hidden-tag.html")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "posts", "categ", "hidden-cat.html")));
+        }
+
+        /// <summary>
+        /// Verifies that <c>_</c>-prefixed files (such as <c>_feed.mdh</c>) are emitted by <c>miis-cli</c>
+        /// (unless <c>Published: false</c> or <c>IsComponent: true</c>) while remaining excluded from folder listings.
+        /// </summary>
+        [Fact]
+        public void UnderscorePrefixedFile_EmitsStaticOutput_ButExcludedFromFolderListings()
+        {
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "Web.config"), @"<?xml version=""1.0""?>
+<configuration>
+  <appSettings>
+    <add key=""MIIS:posts"" value=""!!FilesFromFolder ./"" />
+  </appSettings>
+</configuration>");
+
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "index.md"),
+                "---\ntitle: Index\n---\nCount={{posts.size}}|Items={% for p in posts %}[{{p.title}}]{% endfor %}");
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "post1.md"),
+                "---\ntitle: Post One\n---\nBody");
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "_feed.mdh"),
+                "---\ntitle: Underscore Feed\nMIME: application/atom+xml\n---\n<atom/>");
+            File.WriteAllText(Path.Combine(_siteDir, "posts", "_draft.md"),
+                "---\ntitle: Hidden Draft\nPublished: false\n---\nSecret");
+
+            BuildResult r = RunBuild();
+            Assert.True(r.Success, string.Join(Environment.NewLine, r.Errors));
+
+            // _feed.mdh emits _feed.xml, _draft.md is skipped because Published: false
+            Assert.True(File.Exists(Path.Combine(_outDir, "posts", "_feed.xml")));
+            Assert.False(File.Exists(Path.Combine(_outDir, "posts", "_draft.html")));
+
+            // Neither _feed.mdh nor _draft.md appears in FilesFromFolder
+            string indexHtml = File.ReadAllText(Path.Combine(_outDir, "posts", "index.html"));
+            Assert.Contains("Count=1|Items=[Post One]", indexHtml);
+        }
     }
 }
