@@ -16,7 +16,7 @@ Current URL relative to the root (no extension): {{urlnoext}}
 
 The sample files have been retrieved and minimally adapted from this repo: https://github.com/NuGet/docs.microsoft.com-nuget, just for testing purposes
 
-Check this folder file's RSS in Atom format: [![Atom Feed](media/rss.png)](./feed){target="_blank"}
+Check this folder file's RSS in Atom format: [![Atom Feed](~/posts/media/rss.png)](~/posts/atom.xml){target="_blank"}
 
 This is a sample file to show all the contents of an specific folder. In this case I'm using `"./"` as the folder param for `FilesFromFolder` FM custom param. In the parent folder you should use the name of the folder. This `index.md` file won't be in the listing and no other file whose name starts with "_":
 
@@ -39,7 +39,7 @@ Important: emojis must be preceded by a space in order to be rendered!
 See: https://github.com/lunet-io/markdig/blob/master/src/Markdig.Tests/Specs/EmojiSpecs.md#emoji
 {%- endcomment -%}
 
-> :warning: **[Try the paginated page](page/1)** and examine the contents to see how it's been done
+> :warning: **[Try the paginated page](~/posts/page/1.html)** and examine the contents to see how it's been done
 
 ## Posts in reverse order, only the first 5 of them
 
@@ -56,7 +56,7 @@ In this case I've used the same `posts` parameter, but you could simply have use
 There's a `tags` parameter defined in this file's Front-Matter to get all the tags defined in the files inside this folder. Here they are:
 
 {%- for tag in tags -%}
-1. [{{tag.name | capitalize}}](./?Tag={{tag.name | UrlEncode}}) ({{tag.count}})
+1. [{{tag.name | capitalize}}]({{ tag.name | tag_url }}) ({{tag.count}})
 {% endfor %}
 
 ## Categories available inside the files in this folder
@@ -64,7 +64,7 @@ There's a `tags` parameter defined in this file's Front-Matter to get all the ta
 There's a `categs` parameter defined in this file's Front-Matter to get all the categories defined in the files inside this folder. Here they are:
 
 {%- for categ in categs -%}
-1. [{{categ.name | capitalize}}](./?Categ={{categ.name | UrlEncode}}) ({{categ.count}})
+1. [{{categ.name | capitalize}}]({{ categ.name | categ_url }}) ({{categ.count}})
 {% endfor %}
 
 ## Filter posts by name

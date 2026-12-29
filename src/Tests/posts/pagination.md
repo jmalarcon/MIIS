@@ -21,12 +21,12 @@ Page {{ paginator.page }} of {{ paginator.total_pages }} with {{ paginator.per_p
 {%- endfor -%}
 
 {%- if paginator.previous_page -%}
-**[Previous page](./{{paginator.previous_page}}{% if tag %}?Tag={{tag}}{%endif%})** 
-{%- endif -%} ////&nbsp;{%- if paginator.next_page -%}**[Next page](./{{paginator.next_page}}{% if tag %}?Tag={{tag}}{%endif%})**
+**[Previous page]({{paginator.previous_page_url}})** 
+{%- endif -%} ////&nbsp;{%- if paginator.next_page -%}**[Next page]({{paginator.next_page_url}})**
 {%- endif -%} 
 
-Direct links to pages: {% for np in (1..paginator.total_pages) %} **[{{np}}](./{{np}}{% if tag %}?Tag={{tag}}{%endif%})** {% endfor%}
+Direct links to pages: {% for purl in paginator.page_urls %} **[{{forloop.index}}]({{purl}})** {% endfor %}
 
-It works with Tags and Categories too. For example, **[filtered by a Tag](?Tag=conceptual){target="_blank"}**.
+It works with Tags and Categories too. For example, **[filtered by a Tag]({{ "conceptual" | tag_url }}){target="_blank"}**.
 
 In this case I've setup a URL Rewrite rule to use friendly URLs (please, notice the URL in your browser), but the default way to do it is by using Query String parameters: `?page={%raw%}{{paginator.next_page}}{%endraw%}`
