@@ -55,6 +55,7 @@ Pages using `!!PaginatorForFolder`, `!!TagsFromFolder`, or `!!CategsFromFolder` 
 - **Pagination**: `<dir>/page/1.html` .. `<dir>/page/<N>.html` (customize via `StaticPageRoute`; opt out with `StaticPagination: false`)
 - **Tags**: `<dir>/tag/<slug>.html` (customize via `StaticTagRoute`; opt out with `StaticTags: false`)
 - **Categories**: `<dir>/categ/<slug>.html` (customize via `StaticCategRoute`; opt out with `StaticCategs: false`)
+- **Related posts (`!!RelatedPosts`)**: `!!RelatedPosts <folder> [maxCount=3] [topFolderOnly=true] [includeDefFiles=false]` returns up to `maxCount` published posts (matching tags first, then categories to fill, sorted by date descending, excluding the current page by normalized `FilePath`, or empty when the page has no tags or categories) with taxonomy-scoped incremental caching so unrelated post edits skip unchanged pages.
 - **Unlisted pages**: add `Listed: false` in Front-Matter for standalone pages (such as feeds or pagination pages) that should emit static output without appearing in folder listings, pagination, tags, or categories.
 - **Direct page links**: include the final output extension in `.md`/`.mdh` links for static deployments (e.g. `about.html`, `posts/atom.xml`), or omit the extension for dynamic IIS deployments using extensionless URL Rewrite (e.g. `about`, `posts/feed`).
 

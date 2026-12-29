@@ -25,7 +25,7 @@ Options:
 
 `SiteDiscoverer` (`src/MIIS.Cli/SiteDiscoverer.cs`) enforces MIIS conventions:
 
-- **Source pages**: `.md` and `.mdh` files outside `TemplatesBasePath` (`~/Templates/` by default), skipping `_`-prefixed directories (e.g. `_data/`) and ignored directories (`bin`, `obj`, `Properties`, `.git`, `.vs`, `node_modules`). Files prefixed with `_` emit standalone output (matching IIS) unless marked `Published: false` or `IsComponent: true`, while remaining excluded from folder listings (`FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, `CategsFromFolder`), just like files setting `Listed: false` in Front-Matter (never inherited from `Web.config`).
+- **Source pages**: `.md` and `.mdh` files outside `TemplatesBasePath` (`~/Templates/` by default), skipping `_`-prefixed directories (e.g. `_data/`) and ignored directories (`bin`, `obj`, `Properties`, `.git`, `.vs`, `node_modules`). Files prefixed with `_` emit standalone output (matching IIS) unless marked `Published: false` or `IsComponent: true`, while remaining excluded from folder listings (`FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, `CategsFromFolder`, `RelatedPosts`), just like files setting `Listed: false` in Front-Matter (never inherited from `Web.config`).
 - **Unpublished & component pages**: pages with `IsPublished == false` (e.g. `Published: false` on `*fragment` files or future `Date`) or `IsComponent == true` do not emit standalone output files; any previously generated output for them is deleted.
 - **Output extension mapping**: determined from Front-Matter `MIME` — `*xml*` → `.xml`, `*json*` → `.json`, `text/plain` → `.txt`, default → `.html`.
 - **Static assets**: copies non-source files (excluding `.md`, `.mdh`, `.cs`, `.csproj`, `.user`, `.pdb`, `.config`, `.sln`, `.suo`, and `.html`/`.htm` layouts inside `TemplatesBasePath`). Underscore directories are skipped outside `TemplatesBasePath` (e.g. `_data/`) but preserved inside it (e.g. `Templates/_common_fonts/`). Unchanged assets are skipped.
@@ -66,17 +66,19 @@ Options:
 </rewrite>
 ```
 
-## 4. Incremental Build Manifest (`.miis-cache.json`, schema v2)
+## 4. Incremental Build Manifest (`.miis-cache.json`, schema v3)
 
 `BuildManifest` (`src/MIIS.Cli/BuildManifest.cs`) and `StaticSiteBuilder` avoid re-rendering unchanged pages and variants:
 
-- **`globalFingerprint`**: hashes build options (`baseUrl`, `basePath`, `naming`, `dateformat`) plus SHA-256 of all loaded extension DLLs. Any change, schema version bump, or `--clean` triggers a full rebuild.
-- **Memoized folder snapshots**: `FolderScanSnapshot` hashes each `(folderPath, topOnly, includeDefaultFiles)` folder once per build rather than once per dependent page.
+- **`globalFingerprint`**: hashes build options (`baseUrl`, `basePath`, `naming`, `dateformat`) plus SHA-256 of all loaded extension DLLs. Any change, schema version bump (e.g. v2 → v3), or `--clean` triggers a full rebuild.
+- **Memoized folder snapshots**: `FolderScanSnapshot` hashes each unfiltered base `(folderPath, topOnly, includeDefaultFiles)` folder once per build rather than once per dependent page, even when hundreds of pages register distinct taxonomy-filtered dependencies on the same folder.
 - **Per-page & per-variant tracked state**:
   - `sourceHash`, `outputRelativePath`, `outputHash`, `isPublished`, `isComponent`, `scheduledPublishUtc`, `disableCache` (set only when an extension calls `DisableCache()`, distinct from `MIIS:Caching=false`).
   - `fileDependencies`: SHA-256 map of templates, inherited layouts, `$includes`, `*fragments`, FPFs, components, `insertfile` targets and 3rd-party context files, `DataFromFile` targets, and ancestor `Web.config` files.
   - `probedFileDependencies`: missing paths checked during render (optional `*fragments`, missing ancestor `Web.config`s) so creating one invalidates affected pages.
-  - `folderDependencies`: `{ folderPath, topOnly, includeDefaultFiles, fingerprint, nextFuturePublishUtc }` from `FilesFromFolder`/`PaginatorForFolder`/`TagsFromFolder`/`CategsFromFolder`. For **tag and category variants**, `StaticSiteBuilder` computes a **filtered folder fingerprint** over only the files matching that tag/category so editing a post with tag `alpha` rebuilds `tag/alpha.html` and skips unrelated `tag/*.html` and `categ/*.html` files.
+  - `folderDependencies`: `{ folderPath, topOnly, includeDefaultFiles, tags, categories, fingerprint, nextFuturePublishUtc }` from `FilesFromFolder`/`PaginatorForFolder`/`TagsFromFolder`/`CategsFromFolder`/`RelatedPosts`.
+    - For **tag and category variants**, `StaticSiteBuilder` computes a single-slug **filtered folder fingerprint** over only the files matching that tag/category so editing a post with tag `alpha` rebuilds `tag/alpha.html` and skips unrelated `tag/*.html` and `categ/*.html` files.
+    - For **`!!RelatedPosts` pages**, the dependency persists normalized `tags` and `categories` filters; `FileHasher` hashes only listed files sharing at least one tag or category (case-insensitive) and computes `nextFuturePublishUtc` strictly from matching future-dated posts, so editing, adding, deleting, or scheduling an unrelated post does not rebuild unchanged pages. Pages without tags or categories register no `FolderDependency`.
 - **Invalidation**: a page or variant rebuilds only when new/missing output, `sourceHash` changed, any file dependency changed/deleted, any probed path appeared, its folder dependency fingerprint changed, a scheduled publish date elapsed, or `disableCache` is true.
 - **Stale cleanup**: outputs whose source page was deleted, unpublished, or marked `IsComponent`—as well as obsolete pagination pages (when `TotalPages` shrinks) or vanished tag/category variants—are deleted from `--output` and now-empty variant directories are pruned.
 
@@ -101,5 +103,6 @@ dotnet test src\MIIS.Tests\MIIS.Tests.csproj --no-build
 - **IIS-vs-CLI parity** (`ParityTests.cs`): renders `src/Tests` pages through authentic ASP.NET `HttpMIISRuntimeContext` (`SimpleWorkerRequest`) and `StaticMIISRuntimeContext`, asserting byte-for-byte HTML parity (and exact static extension mapping where intentional).
 - **Static extension mapping** (`StaticExtensionMappingTests.cs`): `MapMimeToExtension`, `ReplaceMiisExtension`, and static-only `{{url}}`/`{{filename}}`/`{{fileext}}`/`MIISFile` extension mapping.
 - **Pagination, taxonomies & scalability** (`StaticPaginationAndTaxonomyTests.cs`): `SlugHelper.Slugify`, automatic `page/N.html`, `tag/<slug>.html`, `categ/<slug>.html`, opt-outs, shrink/vanish cleanup, `tag_url`/`categ_url`/`paginator.*_url`, and granular incremental skip on 200+ posts.
-- **Incremental invalidation** (`IncrementalBuildTests.cs`): full build, no-op rebuild, leaf edit, template/`$include` edit, FPF/component edit, folder listing add/edit/delete, subfolder `Web.config` edit, fragment creation, MIME-change cleanup, and deleted-source cleanup.
+- **Related posts** (`RelatedPostsTests.cs`): `!!RelatedPosts` tag-first + category-fill selection/deduplication, case-insensitive matching, normalized `FilePath` self-exclusion, empty-taxonomy short-circuit, and `maxCount` / `topFolderOnly` / `includeDefFiles` edge cases.
+- **Incremental invalidation** (`IncrementalBuildTests.cs`): full build, no-op rebuild, leaf edit, template/`$include` edit, FPF/component edit, folder listing add/edit/delete, subfolder `Web.config` edit, fragment creation, MIME-change cleanup, deleted-source cleanup, taxonomy-scoped `!!RelatedPosts` invalidation, matching-only `nextFuturePublishUtc`, and manifest v2 → v3 upgrade.
 - **Config & path resolution** (`WebConfigHierarchyTests.cs`).

@@ -21,7 +21,7 @@ Run `miis-cli build --help` if checking for newer flags.
 ## 2. Static Discovery, Output Mapping, and Assets
 
 - **Rendered pages**: `.md` and `.mdh` outside `TemplatesBasePath` (`~/Templates/`), skipping:
-  - Directories starting with `_` (e.g. `_data/`). Files starting with `_` emit standalone output (matching IIS) unless marked `Published: false` or `IsComponent: true`, while remaining excluded from folder listings (`FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, `CategsFromFolder`).
+  - Directories starting with `_` (e.g. `_data/`). Files starting with `_` emit standalone output (matching IIS) unless marked `Published: false` or `IsComponent: true`, while remaining excluded from folder listings (`FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, `CategsFromFolder`, `RelatedPosts`).
   - Ignored directories: `bin`, `obj`, `Properties`, `.git`, `.vs`, `node_modules`.
   - Pages with `Published: false`, future `Date`, or `IsComponent: true` (any stale output for them is deleted).
 - **Output extension** (from Front-Matter `MIME`):
@@ -31,14 +31,16 @@ Run `miis-cli build --help` if checking for newer flags.
   - Default → `.html`
 - **Copied static assets**: non-source files excluding `.md`, `.mdh`, `.cs`, `.csproj`, `.user`, `.pdb`, `.config`, `.sln`, `.suo`, and `.html`/`.htm` inside `TemplatesBasePath`. Underscore directories are skipped outside `TemplatesBasePath` (e.g. `_data/`) and preserved inside it (e.g. `Templates/_common_fonts/`).
 
-## 3. Incremental Builds (`.miis-cache.json`, schema v2)
+## 3. Incremental Builds (`.miis-cache.json`, schema v3)
 
 Incremental caching is enabled automatically on every `miis-cli build` (use `--clean` to force a full rebuild; `--cache-file` overrides `<outDir>\.miis-cache.json`):
 
-- **Global fingerprint**: hashes CLI options (`baseUrl`, `basePath`, `naming`, `dateformat`) + SHA-256 of loaded extension DLLs. Any change or schema bump triggers a full rebuild.
-- **Memoized folder scans**: each `(folderPath, topOnly, includeDefaultFiles)` folder is hashed once per build.
-- **Tracked per-page & per-variant dependencies**: source hash, templates/layouts/`$includes`, `*fragments`, FPFs, components, `insertfile` targets & 3rd-party contexts, `DataFromFile` targets, ancestor `Web.config`s, probed missing paths (optional `*fragments` and missing subfolder `Web.config`s), folder listings, scheduled future publish dates, and `DisableCache()`.
-- **Granular taxonomy invalidation**: tag and category variants store a filtered folder fingerprint over only the posts matching that tag/category, so editing one post rebuilds only its matching `tag/*.html` / `categ/*.html` files and skips unrelated variants.
+- **Global fingerprint**: hashes CLI options (`baseUrl`, `basePath`, `naming`, `dateformat`) + SHA-256 of loaded extension DLLs. Any change or schema bump (e.g. v2 → v3) triggers a full rebuild.
+- **Memoized folder scans**: each unfiltered base `(folderPath, topOnly, includeDefaultFiles)` folder is hashed once per build and reused across all unfiltered and taxonomy-filtered dependencies.
+- **Tracked per-page & per-variant dependencies**: source hash, templates/layouts/`$includes`, `*fragments`, FPFs, components, `insertfile` targets & 3rd-party contexts, `DataFromFile` targets, ancestor `Web.config`s, probed missing paths (optional `*fragments` and missing subfolder `Web.config`s), folder listings (including optional taxonomy filters), scheduled future publish dates, and `DisableCache()`.
+- **Granular taxonomy invalidation**:
+  - Tag and category variants store a single-slug filtered folder fingerprint over only the posts matching that tag/category, so editing one post rebuilds only its matching `tag/*.html` / `categ/*.html` files and skips unrelated variants.
+  - `!!RelatedPosts` registers a taxonomy-scoped `FolderDependency` (`tags` and `categories` arrays in manifest v3); `miis-cli` hashes only listed posts matching any of those tags/categories and scopes `nextFuturePublishUtc` strictly to matching future-dated posts, so editing, adding, deleting, or scheduling an unrelated post skips unchanged pages (pages without tags/categories record no folder dependency).
 - **Stale cleanup**: deleted, unpublished, or `IsComponent: true` pages—plus shrunk pagination pages and vanished tags/categories—have their stale outputs removed and empty variant directories pruned automatically.
 
 ## 4. Automatic Flat-File Pagination, Tags, and Categories

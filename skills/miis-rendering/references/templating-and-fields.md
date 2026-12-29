@@ -28,7 +28,7 @@ Case-insensitive in Front-Matter and Liquid (`{{title}}` == `{{Title}}`).
 - **Request-bound**: `domain`, `baseurl`, `url`, `urlnoext`, `isauthenticated`, `authtype`, `username`, `clientip`.
 - **Control fields**:
   - `Published`: falsy (`0`, `false`, `no`) or future `Date` → 404 in IIS, omitted in `miis-cli`.
-  - `Listed`: Front-Matter only (default `true`; never inherited from `Web.config`); `false` excludes the page from `FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, and `CategsFromFolder` while still serving it in IIS and emitting its standalone output in `miis-cli`.
+  - `Listed`: Front-Matter only (default `true`; never inherited from `Web.config`); `false` excludes the page from `FilesFromFolder`, `PaginatorForFolder`, `TagsFromFolder`, `CategsFromFolder`, and `RelatedPosts` while still serving it in IIS and emitting its standalone output in `miis-cli`.
   - `IsComponent`: Front-Matter only (`true`/`1`/`yes`); tells FPFs to render the file with its `Layout` (`FinalHtml`). Omitted as a standalone page in `miis-cli`.
   - `MIME`: Front-Matter only (default `text/html`); controls IIS `Content-Type` and `miis-cli` output extension.
   - `HttpStatusCode`: Front-Matter only (default `200`, IIS only).
@@ -54,6 +54,7 @@ Invoke FM sources in Front-Matter or `Web.config` as `key: !!SourceName arg1 arg
 - `!!PaginatorForFolder <folder> [topOnly] [includeDefFiles]` — returns `Paginator` (`files`/`posts`, `per_page`, `total_files`/`total_posts`, `total_pages`, `page`, `previous_page`, `next_page`, `previous_page_url`, `next_page_url`, `page_urls`, `page_url_format`). Page size comes from `paginate` field (default `10`). Throws 404 if `page` is out of range.
 - `!!TagsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}` (excludes `Listed: false` and `_`-prefixed files).
 - `!!CategsFromFolder <folder> [topOnly] [includeDefFiles]` — list of `{name, count}` (excludes `Listed: false` and `_`-prefixed files).
+- `!!RelatedPosts <folder> [maxCount=3] [topOnly=true] [includeDefFiles=false]` — returns up to `maxCount` published, listed `.md`/`.mdh` files as `List<MIISFile>` sorted by `Date` desc: tag matches first, then category matches to fill remaining slots (case-insensitive, deduplicated; excludes the current page by normalized `FilePath`). Returns an empty list without scanning or adding a `FolderDependency` when the current page has neither `tags` nor `categories` (or when `maxCount <= 0`). Registers a taxonomy-scoped `FolderDependency` for granular incremental builds in `miis-cli` and matching-only future-publish timeouts in IIS (prefer this over manually filtering `!!FilesFromFolder` in Liquid).
 - `!!DataFromFile <filePath>` — loads a single `.md`/`.mdh`/`.yml` file as a `MIISFile` drop.
 
 `MIISFile` properties (use snake_case under default Ruby naming, e.g. `file_name_no_ext`, `url_no_ext`, or PascalCase if `naming: csharp`): `title`, `excerpt`/`description`/`summary`, `html`, `date`, `url`/`id`, `url_no_ext`, `dir`, `file_name`, `file_name_no_ext`, `published`, `listed`, `categories`/`category`, `tags`, `template_name`, `layout`, plus any Front-Matter key via indexer. In static mode (`IsStaticMode == true`), `url` and `file_name` emit the MIME-mapped output extension while `file_path` stays the physical disk path.
