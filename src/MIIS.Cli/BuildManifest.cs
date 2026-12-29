@@ -15,7 +15,7 @@ namespace MIIS.Cli
     public sealed class BuildManifest
     {
         /// <summary>Schema version; loading a manifest with a different version forces a clean rebuild.</summary>
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
 
         /// <summary>Schema version stored in the manifest file.</summary>
         [DataMember(Name = "version")]
@@ -28,6 +28,10 @@ namespace MIIS.Cli
         /// <summary>Per-page dependency and hash snapshots recorded from the last successful build.</summary>
         [DataMember(Name = "pages")]
         public List<PageManifestEntry> Pages { get; set; } = new List<PageManifestEntry>();
+
+        /// <summary>Per-variant (pagination, tag, category) dependency and hash snapshots recorded from the last successful build.</summary>
+        [DataMember(Name = "variants")]
+        public List<VariantManifestEntry> Variants { get; set; } = new List<VariantManifestEntry>();
 
         /// <summary>
         /// Loads an existing manifest from <paramref name="path"/>, returning <c>null</c> if missing,
@@ -49,6 +53,8 @@ namespace MIIS.Cli
 
                     if (manifest.Pages == null)
                         manifest.Pages = new List<PageManifestEntry>();
+                    if (manifest.Variants == null)
+                        manifest.Variants = new List<VariantManifestEntry>();
 
                     return manifest;
                 }
@@ -123,6 +129,135 @@ namespace MIIS.Cli
         /// <summary>Watched folder scopes enumerated during rendering (e.g. <c>FilesFromFolder</c>, <c>TagsFromFolder</c>, <c>CategsFromFolder</c>).</summary>
         [DataMember(Name = "folderDependencies")]
         public List<FolderDependencyEntry> FolderDependencies { get; set; } = new List<FolderDependencyEntry>();
+
+        /// <summary>
+        /// Persisted pagination/taxonomy variant descriptors detected on this page so skipped parent pages
+        /// still know which variants belong to them on incremental no-op runs.
+        /// </summary>
+        [DataMember(Name = "variantConfig")]
+        public PageVariantConfigEntry VariantConfig { get; set; }
+    }
+
+    /// <summary>Persisted pagination and taxonomy auto-generation metadata detected for a source page.</summary>
+    [DataContract]
+    public sealed class PageVariantConfigEntry
+    {
+        /// <summary>Whether automatic pagination is active for this page.</summary>
+        [DataMember(Name = "hasPagination")]
+        public bool HasPagination { get; set; }
+
+        /// <summary>Physical folder path being paginated.</summary>
+        [DataMember(Name = "paginatorFolder")]
+        public string PaginatorFolder { get; set; }
+
+        /// <summary>Whether pagination scans top directory only.</summary>
+        [DataMember(Name = "paginatorTopOnly")]
+        public bool PaginatorTopOnly { get; set; }
+
+        /// <summary>Whether pagination includes default files (<c>index</c>/<c>default</c>).</summary>
+        [DataMember(Name = "paginatorIncludeDefault")]
+        public bool PaginatorIncludeDefault { get; set; }
+
+        /// <summary>Total pages emitted for pagination (<c>1..TotalPages</c>).</summary>
+        [DataMember(Name = "paginatorTotalPages")]
+        public int PaginatorTotalPages { get; set; }
+
+        /// <summary>Route template for pagination pages (default <c>page/{page}.html</c>).</summary>
+        [DataMember(Name = "pageRoute")]
+        public string PageRoute { get; set; }
+
+        /// <summary>Whether automatic tag page generation is active for this page.</summary>
+        [DataMember(Name = "hasTags")]
+        public bool HasTags { get; set; }
+
+        /// <summary>Physical folder path scanned for tags.</summary>
+        [DataMember(Name = "tagsFolder")]
+        public string TagsFolder { get; set; }
+
+        /// <summary>Whether tag scanning is restricted to top directory only.</summary>
+        [DataMember(Name = "tagsTopOnly")]
+        public bool TagsTopOnly { get; set; }
+
+        /// <summary>Whether tag scanning includes default files.</summary>
+        [DataMember(Name = "tagsIncludeDefault")]
+        public bool TagsIncludeDefault { get; set; }
+
+        /// <summary>Route template for tag pages (default <c>tag/{slug}.html</c>).</summary>
+        [DataMember(Name = "tagRoute")]
+        public string TagRoute { get; set; }
+
+        /// <summary>Distinct tag slugs active for this page.</summary>
+        [DataMember(Name = "tagSlugs")]
+        public List<string> TagSlugs { get; set; } = new List<string>();
+
+        /// <summary>Whether automatic category page generation is active for this page.</summary>
+        [DataMember(Name = "hasCategories")]
+        public bool HasCategories { get; set; }
+
+        /// <summary>Physical folder path scanned for categories.</summary>
+        [DataMember(Name = "categoriesFolder")]
+        public string CategoriesFolder { get; set; }
+
+        /// <summary>Whether category scanning is restricted to top directory only.</summary>
+        [DataMember(Name = "categoriesTopOnly")]
+        public bool CategoriesTopOnly { get; set; }
+
+        /// <summary>Whether category scanning includes default files.</summary>
+        [DataMember(Name = "categoriesIncludeDefault")]
+        public bool CategoriesIncludeDefault { get; set; }
+
+        /// <summary>Route template for category pages (default <c>categ/{slug}.html</c>).</summary>
+        [DataMember(Name = "categRoute")]
+        public string CategRoute { get; set; }
+
+        /// <summary>Distinct category slugs active for this page.</summary>
+        [DataMember(Name = "categorySlugs")]
+        public List<string> CategorySlugs { get; set; } = new List<string>();
+    }
+
+    /// <summary>Cached build state and granular dependency graph for a generated pagination, tag, or category variant.</summary>
+    [DataContract]
+    public sealed class VariantManifestEntry
+    {
+        /// <summary>Unique output-relative path using forward slashes (e.g. <c>posts/tag/dotnet.html</c>).</summary>
+        [DataMember(Name = "outputRelativePath")]
+        public string OutputRelativePath { get; set; }
+
+        /// <summary>Site-relative path of the parent source page (e.g. <c>posts/index.md</c>).</summary>
+        [DataMember(Name = "sourceRelativePath")]
+        public string SourceRelativePath { get; set; }
+
+        /// <summary>SHA-256 hash of the parent source page contents.</summary>
+        [DataMember(Name = "sourceHash")]
+        public string SourceHash { get; set; }
+
+        /// <summary>Variant kind: <c>page</c>, <c>tag</c>, or <c>categ</c>.</summary>
+        [DataMember(Name = "kind")]
+        public string Kind { get; set; }
+
+        /// <summary>Query string parameter value injected during rendering (page number or slug).</summary>
+        [DataMember(Name = "queryValue")]
+        public string QueryValue { get; set; }
+
+        /// <summary>SHA-256 hash of the generated variant HTML file.</summary>
+        [DataMember(Name = "outputHash")]
+        public string OutputHash { get; set; }
+
+        /// <summary><c>true</c> if an extension explicitly disabled caching while rendering this variant.</summary>
+        [DataMember(Name = "disableCache")]
+        public bool DisableCache { get; set; }
+
+        /// <summary>Physical files read while rendering this variant.</summary>
+        [DataMember(Name = "fileDependencies")]
+        public List<FileHashEntry> FileDependencies { get; set; } = new List<FileHashEntry>();
+
+        /// <summary>Probed missing file paths (optional fragments and missing ancestor <c>Web.config</c>s).</summary>
+        [DataMember(Name = "probedFileDependencies")]
+        public List<string> ProbedFileDependencies { get; set; } = new List<string>();
+
+        /// <summary>Watched folder scopes (using filtered fingerprints for tag/category variants).</summary>
+        [DataMember(Name = "folderDependencies")]
+        public List<FolderDependencyEntry> FolderDependencies { get; set; } = new List<FolderDependencyEntry>();
     }
 
     /// <summary>Pairs a physical dependency file path with its SHA-256 content hash.</summary>
@@ -138,7 +273,7 @@ namespace MIIS.Cli
         public string Sha256 { get; set; }
     }
 
-    /// <summary>Serialized snapshot of a <see cref="MIISHandler.Runtime.FolderDependency"/> and its content fingerprint.</summary>
+    /// <summary>Serialized snapshot of a <see cref="MIISHandler.Runtime.FolderDependency"/> and its (optionally taxonomy-filtered) fingerprint.</summary>
     [DataContract]
     public sealed class FolderDependencyEntry
     {
@@ -154,7 +289,15 @@ namespace MIIS.Cli
         [DataMember(Name = "includeDefaultFiles")]
         public bool IncludeDefaultFiles { get; set; }
 
-        /// <summary>SHA-256 fingerprint over all matching MIIS files in the folder scope.</summary>
+        /// <summary>Optional taxonomy filter kind (<c>tag</c> or <c>categ</c>) for granular per-slug invalidation.</summary>
+        [DataMember(Name = "filterKind")]
+        public string FilterKind { get; set; }
+
+        /// <summary>Optional taxonomy slug paired with <see cref="FilterKind"/>.</summary>
+        [DataMember(Name = "filterSlug")]
+        public string FilterSlug { get; set; }
+
+        /// <summary>SHA-256 fingerprint over all matching MIIS files in the (optionally filtered) folder scope.</summary>
         [DataMember(Name = "fingerprint")]
         public string Fingerprint { get; set; }
 

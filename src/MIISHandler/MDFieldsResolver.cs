@@ -254,7 +254,10 @@ namespace MIISHandler
                                 if (!string.IsNullOrWhiteSpace(paramVal))
                                 {
                                     res = paramVal; //A value has been found
-                                    _parentFile.MarkNonCacheable(); //Disable caching if a param is to be used
+                                    // In static mode, registered IQueryStringDependent keys (page, tag, categ) are tracked per-variant in the manifest,
+                                    // so reading {{tag}}/{{categ}}/{{page}} inside a variant must not force full rebuilds on every incremental run.
+                                    if (!_runtime.IsStaticMode || !MarkdownFile._CachingQueryStringFields.Contains(name.ToLowerInvariant()))
+                                        _parentFile.MarkNonCacheable();
                                 }
                             }
                         }

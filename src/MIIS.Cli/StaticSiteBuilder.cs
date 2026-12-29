@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using MIISFilesEnumeratorFMS;
 using MIISHandler;
 using MIISHandler.Filters;
 using MIISHandler.FMSources;
@@ -13,17 +15,19 @@ using MIISHandler.Runtime;
 namespace MIIS.Cli
 {
     /// <summary>
-    /// Orchestrates full and incremental static site generation using the shared <c>MIISHandler</c> rendering pipeline
-    /// and a persistent dependency manifest (<c>.miis-cache.json</c>).
+    /// Orchestrates full and incremental static site generation using the shared <c>MIISHandler</c> rendering pipeline,
+    /// automatic flat-file pagination/tag/category generation, and a persistent dependency manifest (<c>.miis-cache.json</c>).
     /// </summary>
     public sealed class StaticSiteBuilder
     {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private const string DefaultTagRoute = "tag/{slug}.html";
+        private const string DefaultCategRoute = "categ/{slug}.html";
 
         /// <summary>
         /// Executes a static site build (incremental by default, or full when <see cref="BuildOptions.Clean"/> is set
-        /// or global inputs changed), writes generated outputs, cleans up stale outputs, copies static assets,
-        /// and persists the updated build manifest on success.
+        /// or global inputs changed), emits primary pages plus detected pagination/tag/category flat-file variants,
+        /// cleans up stale outputs, copies static assets, and persists the updated build manifest on success.
         /// </summary>
         /// <param name="options">Build configuration (source, output, base URL/path, cache, verbosity).</param>
         /// <param name="log">Optional writer for verbose progress and error messages.</param>
@@ -82,6 +86,7 @@ namespace MIIS.Cli
                     || !string.Equals(prevManifest.GlobalFingerprint, globalFingerprint, StringComparison.Ordinal);
 
                 var prevEntries = new Dictionary<string, PageManifestEntry>(StringComparer.OrdinalIgnoreCase);
+                var prevVariants = new Dictionary<string, VariantManifestEntry>(StringComparer.OrdinalIgnoreCase);
                 if (prevManifest != null)
                 {
                     foreach (PageManifestEntry entry in prevManifest.Pages)
@@ -89,15 +94,28 @@ namespace MIIS.Cli
                         if (!string.IsNullOrEmpty(entry.SourceRelativePath))
                             prevEntries[entry.SourceRelativePath] = entry;
                     }
+                    foreach (VariantManifestEntry v in prevManifest.Variants)
+                    {
+                        if (!string.IsNullOrEmpty(v.OutputRelativePath))
+                            prevVariants[v.OutputRelativePath] = v;
+                    }
                 }
 
-                List<string> sourcePages = SiteDiscoverer.DiscoverSourcePages(sourceRoot, templatesPhysicalRoot);
+                // Order index/default pages first within each directory so they win variant route precedence on collisions.
+                List<string> sourcePages = OrderPagesForPrecedence(
+                    SiteDiscoverer.DiscoverSourcePages(sourceRoot, templatesPhysicalRoot));
+
                 var currentSourceSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var claimedOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var activeVariantOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var plannedVariants = new List<PlannedVariant>();
+
                 var newManifest = new BuildManifest
                 {
                     GlobalFingerprint = globalFingerprint
                 };
 
+                // Pass 1: Render or skip primary pages and collect their detected pagination/tag/category variant plans.
                 foreach (string pagePath in sourcePages)
                 {
                     string relSource = SiteDiscoverer.GetSiteRelativePath(sourceRoot, pagePath).Replace('\\', '/');
@@ -105,13 +123,21 @@ namespace MIIS.Cli
 
                     prevEntries.TryGetValue(relSource, out PageManifestEntry prevEntry);
 
-                    if (!forceFullRebuild && prevEntry != null && IsPageUpToDate(prevEntry, pagePath, outputRoot, hasher, buildNowLocal, buildNowUtc, out string reason))
+                    if (!forceFullRebuild && prevEntry != null && IsPageUpToDate(prevEntry, pagePath, outputRoot, hasher, buildNowLocal, buildNowUtc, out _))
                     {
                         newManifest.Pages.Add(prevEntry);
                         if (prevEntry.IsPublished && !prevEntry.IsComponent)
+                        {
                             result.SkippedPages.Add(relSource);
+                            if (!string.IsNullOrEmpty(prevEntry.OutputRelativePath))
+                                claimedOutputs.Add(prevEntry.OutputRelativePath);
+
+                            CollectPlannedVariants(relSource, pagePath, prevEntry.VariantConfig, claimedOutputs, plannedVariants, options.Verbose, log);
+                        }
                         else
+                        {
                             result.UnpublishedPages.Add(relSource);
+                        }
 
                         if (options.Verbose)
                             log?.WriteLine($"[skip] {relSource}");
@@ -141,7 +167,7 @@ namespace MIIS.Cli
                             result.UnpublishedPages.Add(relSource);
                             newManifest.Pages.Add(BuildPageManifestEntry(
                                 relSource, sourceHash, null, null, published, isComponent,
-                                md, sourceRoot, pagePath, hasher, buildNowLocal));
+                                md, null, sourceRoot, pagePath, hasher, buildNowLocal));
 
                             if (options.Verbose)
                                 log?.WriteLine($"[skip-unpublished] {relSource}");
@@ -157,6 +183,7 @@ namespace MIIS.Cli
 
                         File.WriteAllText(outFull, html, Utf8NoBom);
                         string outputHash = FileHasher.HashString(html);
+                        claimedOutputs.Add(outRel);
 
                         // Delete the previous output file if the page's MIME type (and thus extension) changed.
                         if (prevEntry != null
@@ -166,10 +193,13 @@ namespace MIIS.Cli
                             DeleteOutputFile(outputRoot, prevEntry.OutputRelativePath, result, options.Verbose, log);
                         }
 
+                        PageVariantConfigEntry variantConfig = ExtractVariantConfig(md);
+                        CollectPlannedVariants(relSource, pagePath, variantConfig, claimedOutputs, plannedVariants, options.Verbose, log);
+
                         result.RenderedPages.Add(relSource);
                         newManifest.Pages.Add(BuildPageManifestEntry(
                             relSource, sourceHash, outRel, outputHash, published, isComponent,
-                            md, sourceRoot, pagePath, hasher, buildNowLocal));
+                            md, variantConfig, sourceRoot, pagePath, hasher, buildNowLocal));
 
                         if (options.Verbose)
                             log?.WriteLine($"[render] {relSource} -> {outRel}");
@@ -177,6 +207,59 @@ namespace MIIS.Cli
                     catch (Exception ex)
                     {
                         string err = $"Error rendering '{relSource}': {ex.Message}";
+                        result.Errors.Add(err);
+                        log?.WriteLine($"[error] {err}");
+                    }
+                }
+
+                // Pass 2: Render or skip planned pagination, tag, and category variants with granular filtered-folder invalidation.
+                foreach (PlannedVariant variant in plannedVariants)
+                {
+                    activeVariantOutputs.Add(variant.OutputRelativePath);
+                    prevVariants.TryGetValue(variant.OutputRelativePath, out VariantManifestEntry prevVar);
+
+                    if (!forceFullRebuild && prevVar != null && IsVariantUpToDate(prevVar, variant, outputRoot, hasher, buildNowLocal, buildNowUtc, out _))
+                    {
+                        newManifest.Variants.Add(prevVar);
+                        result.SkippedPages.Add(variant.OutputRelativePath);
+                        if (options.Verbose)
+                            log?.WriteLine($"[skip-variant] {variant.OutputRelativePath}");
+                        continue;
+                    }
+                    else if (options.Verbose && prevVar != null && !forceFullRebuild)
+                    {
+                        IsVariantUpToDate(prevVar, variant, outputRoot, hasher, buildNowLocal, buildNowUtc, out string reason);
+                        log?.WriteLine($"[invalidate-variant] {variant.OutputRelativePath} ({reason})");
+                    }
+
+                    try
+                    {
+                        string variantRawUrl = VirtualPathHelper.Combine(runtime.BasePath, variant.OutputRelativePath);
+                        var qs = new NameValueCollection { [variant.Kind] = variant.QueryValue };
+                        runtime.SetCurrentPage(variant.SourceFullPath, variantRawUrl, qs);
+
+                        var md = new MarkdownFile(variant.SourceFullPath);
+                        string html = md.FinalHtml;
+
+                        string outFull = Path.Combine(outputRoot, variant.OutputRelativePath.Replace('/', Path.DirectorySeparatorChar));
+                        string outDir = Path.GetDirectoryName(outFull);
+                        if (!string.IsNullOrEmpty(outDir))
+                            Directory.CreateDirectory(outDir);
+
+                        File.WriteAllText(outFull, html, Utf8NoBom);
+                        string outputHash = FileHasher.HashString(html);
+                        string sourceHash = hasher.HashFile(variant.SourceFullPath);
+
+                        result.RenderedPages.Add(variant.OutputRelativePath);
+                        newManifest.Variants.Add(BuildVariantManifestEntry(
+                            variant, sourceHash, outputHash, md, sourceRoot, hasher, buildNowLocal));
+
+                        if (options.Verbose)
+                            log?.WriteLine($"[render-variant] {variant.SourceRelativePath}?{variant.Kind}={variant.QueryValue} -> {variant.OutputRelativePath}");
+                    }
+                    catch (Exception ex)
+                    {
+                        string err = $"Error rendering variant '{variant.OutputRelativePath}' (from '{variant.SourceRelativePath}'): {ex.Message}";
                         result.Errors.Add(err);
                         log?.WriteLine($"[error] {err}");
                     }
@@ -191,12 +274,21 @@ namespace MIIS.Cli
                     }
                 }
 
+                // Clean up stale variant outputs (e.g. TotalPages shrunk, tag/category disappeared, or parent page removed).
+                foreach (var kvp in prevVariants)
+                {
+                    if (!activeVariantOutputs.Contains(kvp.Key))
+                    {
+                        DeleteOutputFile(outputRoot, kvp.Key, result, options.Verbose, log);
+                    }
+                }
+
                 if (options.CopyAssets)
                 {
                     CopyStaticAssets(sourceRoot, outputRoot, templatesPhysicalRoot, options, result, log);
                 }
 
-                // Only persist the manifest when all pages succeeded so failed pages are retried on the next run.
+                // Only persist the manifest when all pages and variants succeeded so failures retry on the next run.
                 if (result.Success)
                 {
                     newManifest.Save(cachePath);
@@ -206,6 +298,164 @@ namespace MIIS.Cli
             sw.Stop();
             result.Elapsed = sw.Elapsed;
             return result;
+        }
+
+        /// <summary>
+        /// Orders source pages so <c>index.*</c> and <c>default.*</c> files run first within each directory,
+        /// giving them deterministic precedence if multiple pages in the same folder share a variant route.
+        /// </summary>
+        private static List<string> OrderPagesForPrecedence(List<string> pages)
+        {
+            return pages
+                .OrderBy(p => Path.GetDirectoryName(p) ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p =>
+                {
+                    string name = Path.GetFileNameWithoutExtension(p).ToLowerInvariant();
+                    if (name == "index") return 0;
+                    if (name == "default") return 1;
+                    return 2;
+                })
+                .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Inspects runtime detection metadata recorded on <paramref name="md"/> and Front-Matter/<c>Web.config</c>
+        /// opt-in/opt-out switches to build its <see cref="PageVariantConfigEntry"/>.
+        /// </summary>
+        private static PageVariantConfigEntry ExtractVariantConfig(MarkdownFile md)
+        {
+            var cfg = new PageVariantConfigEntry();
+            bool any = false;
+
+            // Automatic pagination whenever PaginatorForFolder executed (unless StaticPagination: false).
+            string staticPaginationFlag = FieldValuesHelper.GetFieldValue("StaticPagination", md, "true");
+            if (md.DetectedPaginator != null && md.DetectedPaginator.TotalPages > 0 && !IsFalsy(staticPaginationFlag))
+            {
+                cfg.HasPagination = true;
+                cfg.PaginatorFolder = md.DetectedPaginator.FolderPath;
+                cfg.PaginatorTopOnly = md.DetectedPaginator.TopOnly;
+                cfg.PaginatorIncludeDefault = md.DetectedPaginator.IncludeDefaultFiles;
+                cfg.PaginatorTotalPages = md.DetectedPaginator.TotalPages;
+                cfg.PageRoute = FieldValuesHelper.GetFieldValue("StaticPageRoute", md, Paginator.DefaultPageUrlFormat);
+                any = true;
+            }
+
+            // Automatic tags whenever FilesFromFolder + TagsFromFolder both executed (or explicit StaticTags: true), unless StaticTags: false.
+            string staticTagsFlag = FieldValuesHelper.GetFieldValue("StaticTags", md, string.Empty);
+            bool tagsAllowed = !IsFalsy(staticTagsFlag);
+            bool tagsDetected = md.DetectedTags != null && (md.UsesFilesFromFolder || IsTruthy(staticTagsFlag));
+            if (tagsAllowed && tagsDetected)
+            {
+                cfg.HasTags = true;
+                cfg.TagsFolder = md.DetectedTags.FolderPath;
+                cfg.TagsTopOnly = md.DetectedTags.TopOnly;
+                cfg.TagsIncludeDefault = md.DetectedTags.IncludeDefaultFiles;
+                cfg.TagRoute = FieldValuesHelper.GetFieldValue("StaticTagRoute", md, DefaultTagRoute);
+                cfg.TagSlugs = md.DetectedTags.Values
+                    .Select(SlugHelper.Slugify)
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                any = true;
+            }
+
+            // Automatic categories whenever FilesFromFolder + CategsFromFolder both executed (or explicit StaticCategs: true), unless StaticCategs: false.
+            string staticCategsFlag = FieldValuesHelper.GetFieldValue("StaticCategs", md, string.Empty);
+            bool categsAllowed = !IsFalsy(staticCategsFlag);
+            bool categsDetected = md.DetectedCategories != null && (md.UsesFilesFromFolder || IsTruthy(staticCategsFlag));
+            if (categsAllowed && categsDetected)
+            {
+                cfg.HasCategories = true;
+                cfg.CategoriesFolder = md.DetectedCategories.FolderPath;
+                cfg.CategoriesTopOnly = md.DetectedCategories.TopOnly;
+                cfg.CategoriesIncludeDefault = md.DetectedCategories.IncludeDefaultFiles;
+                cfg.CategRoute = FieldValuesHelper.GetFieldValue("StaticCategRoute", md, DefaultCategRoute);
+                cfg.CategorySlugs = md.DetectedCategories.Values
+                    .Select(SlugHelper.Slugify)
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                any = true;
+            }
+
+            return any ? cfg : null;
+        }
+
+        /// <summary>
+        /// Expands a page's <see cref="PageVariantConfigEntry"/> into concrete <see cref="PlannedVariant"/> outputs,
+        /// resolving routes relative to the page's directory and skipping any output path already claimed by a higher-precedence page.
+        /// </summary>
+        private static void CollectPlannedVariants(
+            string relSource,
+            string pageFullPath,
+            PageVariantConfigEntry cfg,
+            HashSet<string> claimedOutputs,
+            List<PlannedVariant> plannedVariants,
+            bool verbose,
+            TextWriter log)
+        {
+            if (cfg == null)
+                return;
+
+            string relDir = GetRelativeDirPrefix(relSource);
+
+            if (cfg.HasPagination && cfg.PaginatorTotalPages > 0)
+            {
+                string route = string.IsNullOrWhiteSpace(cfg.PageRoute) ? Paginator.DefaultPageUrlFormat : cfg.PageRoute.Trim().TrimStart('/');
+                for (int pageNum = 1; pageNum <= cfg.PaginatorTotalPages; pageNum++)
+                {
+                    string outRel = CombineRelativeOutput(relDir, route.Replace("{page}", pageNum.ToString(CultureInfo.InvariantCulture)));
+                    TryAddPlannedVariant(
+                        new PlannedVariant(relSource, pageFullPath, "page", pageNum.ToString(CultureInfo.InvariantCulture), outRel, cfg.PaginatorFolder),
+                        claimedOutputs, plannedVariants, verbose, log);
+                }
+            }
+
+            if (cfg.HasTags && cfg.TagSlugs != null)
+            {
+                string route = string.IsNullOrWhiteSpace(cfg.TagRoute) ? DefaultTagRoute : cfg.TagRoute.Trim().TrimStart('/');
+                foreach (string slug in cfg.TagSlugs)
+                {
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    string outRel = CombineRelativeOutput(relDir, route.Replace("{slug}", slug));
+                    TryAddPlannedVariant(
+                        new PlannedVariant(relSource, pageFullPath, "tag", slug, outRel, cfg.TagsFolder),
+                        claimedOutputs, plannedVariants, verbose, log);
+                }
+            }
+
+            if (cfg.HasCategories && cfg.CategorySlugs != null)
+            {
+                string route = string.IsNullOrWhiteSpace(cfg.CategRoute) ? DefaultCategRoute : cfg.CategRoute.Trim().TrimStart('/');
+                foreach (string slug in cfg.CategorySlugs)
+                {
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    string outRel = CombineRelativeOutput(relDir, route.Replace("{slug}", slug));
+                    TryAddPlannedVariant(
+                        new PlannedVariant(relSource, pageFullPath, "categ", slug, outRel, cfg.CategoriesFolder),
+                        claimedOutputs, plannedVariants, verbose, log);
+                }
+            }
+        }
+
+        private static void TryAddPlannedVariant(
+            PlannedVariant variant,
+            HashSet<string> claimedOutputs,
+            List<PlannedVariant> plannedVariants,
+            bool verbose,
+            TextWriter log)
+        {
+            if (!claimedOutputs.Add(variant.OutputRelativePath))
+            {
+                if (verbose)
+                    log?.WriteLine($"[skip-collision] {variant.OutputRelativePath} (from {variant.SourceRelativePath})");
+                return;
+            }
+
+            plannedVariants.Add(variant);
         }
 
         /// <summary>
@@ -269,9 +519,90 @@ namespace MIIS.Cli
                 }
             }
 
-            if (entry.FileDependencies != null)
+            return AreDependenciesUpToDate(
+                entry.FileDependencies,
+                entry.ProbedFileDependencies,
+                entry.FolderDependencies,
+                hasher,
+                buildNowLocal,
+                buildNowUtc,
+                out reason);
+        }
+
+        /// <summary>
+        /// Evaluates all invalidation criteria for a cached pagination/tag/category variant entry,
+        /// using taxonomy-filtered folder fingerprints so unrelated tag/category pages are skipped.
+        /// </summary>
+        private static bool IsVariantUpToDate(
+            VariantManifestEntry entry,
+            PlannedVariant planned,
+            string outputRoot,
+            FileHasher hasher,
+            DateTime buildNowLocal,
+            DateTime buildNowUtc,
+            out string reason)
+        {
+            if (entry.DisableCache)
             {
-                foreach (FileHashEntry dep in entry.FileDependencies)
+                reason = "cache-disabled";
+                return false;
+            }
+
+            if (!string.Equals(entry.SourceRelativePath, planned.SourceRelativePath, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(entry.Kind, planned.Kind, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(entry.QueryValue, planned.QueryValue, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "variant-spec-changed";
+                return false;
+            }
+
+            string currentSourceHash = hasher.HashFile(planned.SourceFullPath);
+            if (!string.Equals(currentSourceHash, entry.SourceHash, StringComparison.Ordinal))
+            {
+                reason = "source-modified";
+                return false;
+            }
+
+            string outFull = Path.Combine(outputRoot, entry.OutputRelativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(outFull))
+            {
+                reason = "output-missing";
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(entry.OutputHash))
+            {
+                string currentOutHash = hasher.HashFile(outFull);
+                if (!string.Equals(currentOutHash, entry.OutputHash, StringComparison.Ordinal))
+                {
+                    reason = "output-modified";
+                    return false;
+                }
+            }
+
+            return AreDependenciesUpToDate(
+                entry.FileDependencies,
+                entry.ProbedFileDependencies,
+                entry.FolderDependencies,
+                hasher,
+                buildNowLocal,
+                buildNowUtc,
+                out reason);
+        }
+
+        /// <summary>Shared dependency validator for both primary pages and generated variants.</summary>
+        private static bool AreDependenciesUpToDate(
+            List<FileHashEntry> fileDeps,
+            List<string> probedDeps,
+            List<FolderDependencyEntry> folderDeps,
+            FileHasher hasher,
+            DateTime buildNowLocal,
+            DateTime buildNowUtc,
+            out string reason)
+        {
+            if (fileDeps != null)
+            {
+                foreach (FileHashEntry dep in fileDeps)
                 {
                     if (string.IsNullOrEmpty(dep.Path))
                         continue;
@@ -292,9 +623,9 @@ namespace MIIS.Cli
             }
 
             // Re-render if any previously absent optional file (*fragment or subfolder Web.config) now exists.
-            if (entry.ProbedFileDependencies != null)
+            if (probedDeps != null)
             {
-                foreach (string probed in entry.ProbedFileDependencies)
+                foreach (string probed in probedDeps)
                 {
                     if (!string.IsNullOrEmpty(probed) && File.Exists(probed))
                     {
@@ -304,9 +635,9 @@ namespace MIIS.Cli
                 }
             }
 
-            if (entry.FolderDependencies != null)
+            if (folderDeps != null)
             {
-                foreach (FolderDependencyEntry fdep in entry.FolderDependencies)
+                foreach (FolderDependencyEntry fdep in folderDeps)
                 {
                     if (string.IsNullOrEmpty(fdep.FolderPath) || !Directory.Exists(fdep.FolderPath))
                     {
@@ -323,10 +654,12 @@ namespace MIIS.Cli
                     }
 
                     var depKey = new FolderDependency(fdep.FolderPath, fdep.TopOnly, fdep.IncludeDefaultFiles);
-                    FolderFingerprintResult currentFp = hasher.ComputeFolderFingerprint(depKey, buildNowLocal);
+                    FolderFingerprintResult currentFp = hasher.ComputeFolderFingerprint(depKey, buildNowLocal, fdep.FilterKind, fdep.FilterSlug);
                     if (!string.Equals(currentFp.Fingerprint, fdep.Fingerprint, StringComparison.Ordinal))
                     {
-                        reason = "folder-changed:" + Path.GetFileName(fdep.FolderPath);
+                        reason = string.IsNullOrEmpty(fdep.FilterKind)
+                            ? "folder-changed:" + Path.GetFileName(fdep.FolderPath)
+                            : $"folder-changed:{Path.GetFileName(fdep.FolderPath)}[{fdep.FilterKind}={fdep.FilterSlug}]";
                         return false;
                     }
                 }
@@ -348,6 +681,7 @@ namespace MIIS.Cli
             bool isPublished,
             bool isComponent,
             MarkdownFile md,
+            PageVariantConfigEntry variantConfig,
             string sourceRoot,
             string pagePath,
             FileHasher hasher,
@@ -361,12 +695,71 @@ namespace MIIS.Cli
                 OutputHash = outputHash,
                 IsPublished = isPublished,
                 IsComponent = isComponent,
-                DisableCache = md.IsCacheDisabled
+                DisableCache = md.IsCacheDisabled,
+                VariantConfig = variantConfig
             };
 
             if (!isPublished && md.Date > buildNowLocal)
                 entry.ScheduledPublishUtc = md.Date.ToUniversalTime().ToString("O");
 
+            PopulateDependencies(
+                md, sourceRoot, pagePath, hasher, buildNowLocal,
+                entry.FileDependencies, entry.ProbedFileDependencies, entry.FolderDependencies,
+                taxonomyFilterFolder: null, filterKind: null, filterSlug: null);
+
+            return entry;
+        }
+
+        /// <summary>
+        /// Builds the <see cref="VariantManifestEntry"/> snapshot for a rendered variant, attaching
+        /// filtered folder fingerprints for tag/category variants so unrelated taxonomy pages stay cached.
+        /// </summary>
+        private static VariantManifestEntry BuildVariantManifestEntry(
+            PlannedVariant variant,
+            string sourceHash,
+            string outputHash,
+            MarkdownFile md,
+            string sourceRoot,
+            FileHasher hasher,
+            DateTime buildNowLocal)
+        {
+            var entry = new VariantManifestEntry
+            {
+                OutputRelativePath = variant.OutputRelativePath,
+                SourceRelativePath = variant.SourceRelativePath,
+                SourceHash = sourceHash,
+                Kind = variant.Kind,
+                QueryValue = variant.QueryValue,
+                OutputHash = outputHash,
+                DisableCache = md.IsCacheDisabled
+            };
+
+            bool isTaxonomy = string.Equals(variant.Kind, "tag", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(variant.Kind, "categ", StringComparison.OrdinalIgnoreCase);
+
+            PopulateDependencies(
+                md, sourceRoot, variant.SourceFullPath, hasher, buildNowLocal,
+                entry.FileDependencies, entry.ProbedFileDependencies, entry.FolderDependencies,
+                taxonomyFilterFolder: isTaxonomy ? variant.TargetFolder : null,
+                filterKind: isTaxonomy ? variant.Kind : null,
+                filterSlug: isTaxonomy ? variant.QueryValue : null);
+
+            return entry;
+        }
+
+        private static void PopulateDependencies(
+            MarkdownFile md,
+            string sourceRoot,
+            string pagePath,
+            FileHasher hasher,
+            DateTime buildNowLocal,
+            List<FileHashEntry> outFileDeps,
+            List<string> outProbedDeps,
+            List<FolderDependencyEntry> outFolderDeps,
+            string taxonomyFilterFolder,
+            string filterKind,
+            string filterSlug)
+        {
             var fileDepPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var probedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -393,7 +786,7 @@ namespace MIIS.Cli
 
             foreach (string depPath in fileDepPaths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
-                entry.FileDependencies.Add(new FileHashEntry
+                outFileDeps.Add(new FileHashEntry
                 {
                     Path = depPath,
                     Sha256 = hasher.HashFile(depPath)
@@ -402,23 +795,31 @@ namespace MIIS.Cli
 
             foreach (string probed in probedPaths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
-                entry.ProbedFileDependencies.Add(probed);
+                outProbedDeps.Add(probed);
             }
 
             foreach (FolderDependency fdep in md.FolderDependencies)
             {
-                FolderFingerprintResult fp = hasher.ComputeFolderFingerprint(fdep, buildNowLocal);
-                entry.FolderDependencies.Add(new FolderDependencyEntry
+                // Apply taxonomy filtering only to the folder matching this tag/category variant;
+                // auxiliary folders (e.g. _data/authors) remain unfiltered so author edits still invalidate.
+                bool applyFilter = !string.IsNullOrEmpty(taxonomyFilterFolder)
+                    && string.Equals(fdep.FolderPath, taxonomyFilterFolder, StringComparison.OrdinalIgnoreCase);
+
+                string fk = applyFilter ? filterKind : null;
+                string fs = applyFilter ? filterSlug : null;
+
+                FolderFingerprintResult fp = hasher.ComputeFolderFingerprint(fdep, buildNowLocal, fk, fs);
+                outFolderDeps.Add(new FolderDependencyEntry
                 {
                     FolderPath = fdep.FolderPath,
                     TopOnly = fdep.TopOnly,
                     IncludeDefaultFiles = fdep.IncludeDefaultFiles,
+                    FilterKind = fk,
+                    FilterSlug = fs,
                     Fingerprint = fp.Fingerprint,
                     NextFuturePublishUtc = fp.NextFuturePublishUtc?.ToString("O")
                 });
             }
-
-            return entry;
         }
 
         /// <summary>Walks from <paramref name="pagePath"/>'s directory up to <paramref name="sourceRoot"/> classifying each ancestor <c>Web.config</c> as existing or probed.</summary>
@@ -561,6 +962,59 @@ namespace MIIS.Cli
                 if (options.Verbose)
                     log?.WriteLine($"[asset] {rel.Replace('\\', '/')}");
             }
+        }
+
+        private static string GetRelativeDirPrefix(string relSource)
+        {
+            int idx = relSource.LastIndexOf('/');
+            return idx >= 0 ? relSource.Substring(0, idx + 1) : string.Empty;
+        }
+
+        private static string CombineRelativeOutput(string relDirPrefix, string routeRel)
+        {
+            string cleanRoute = routeRel.Replace('\\', '/').TrimStart('/');
+            return string.IsNullOrEmpty(relDirPrefix) ? cleanRoute : relDirPrefix + cleanRoute;
+        }
+
+        private static bool IsTruthy(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            string v = value.Trim().ToLowerInvariant();
+            return v == "1" || v == "true" || v == "yes";
+        }
+
+        private static bool IsFalsy(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            string v = value.Trim().ToLowerInvariant();
+            return v == "0" || v == "false" || v == "no";
+        }
+
+        /// <summary>Represents a single planned pagination, tag, or category output to be rendered or skipped.</summary>
+        private sealed class PlannedVariant
+        {
+            public PlannedVariant(
+                string sourceRelativePath,
+                string sourceFullPath,
+                string kind,
+                string queryValue,
+                string outputRelativePath,
+                string targetFolder)
+            {
+                SourceRelativePath = sourceRelativePath;
+                SourceFullPath = sourceFullPath;
+                Kind = kind;
+                QueryValue = queryValue;
+                OutputRelativePath = outputRelativePath;
+                TargetFolder = targetFolder;
+            }
+
+            public string SourceRelativePath { get; }
+            public string SourceFullPath { get; }
+            public string Kind { get; }
+            public string QueryValue { get; }
+            public string OutputRelativePath { get; }
+            public string TargetFolder { get; }
         }
     }
 }
