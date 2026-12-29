@@ -15,7 +15,7 @@ namespace MIIS.Cli
     public sealed class BuildManifest
     {
         /// <summary>Schema version; loading a manifest with a different version forces a clean rebuild.</summary>
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
 
         /// <summary>Schema version stored in the manifest file.</summary>
         [DataMember(Name = "version")]
@@ -296,6 +296,14 @@ namespace MIIS.Cli
         /// <summary>Optional taxonomy slug paired with <see cref="FilterKind"/>.</summary>
         [DataMember(Name = "filterSlug")]
         public string FilterSlug { get; set; }
+
+        /// <summary>Optional normalized tag filter list restricting this folder fingerprint to files sharing at least one tag.</summary>
+        [DataMember(Name = "tags")]
+        public List<string> Tags { get; set; }
+
+        /// <summary>Optional normalized category filter list restricting this folder fingerprint to files sharing at least one category.</summary>
+        [DataMember(Name = "categories")]
+        public List<string> Categories { get; set; }
 
         /// <summary>SHA-256 fingerprint over all matching MIIS files in the (optionally filtered) folder scope.</summary>
         [DataMember(Name = "fingerprint")]

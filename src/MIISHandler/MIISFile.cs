@@ -330,12 +330,22 @@ namespace MIISHandler
         }
 
         /// <summary>
-        /// Allows a custom tag or FM source to register a watched folder dependency (top folder only or recursive)
-        /// for both IIS caching and CLI incremental builds.
+        /// Allows a custom tag or FM source to register a watched folder dependency (top folder only or recursive,
+        /// optionally scoped to specific tags and/or categories) for both IIS caching and CLI incremental builds.
         /// </summary>
-        public void AddFolderDependency(string folderPath, bool topOnly, bool includeDefaultFiles = false)
+        /// <param name="folderPath">Physical path to the watched folder.</param>
+        /// <param name="topOnly"><c>true</c> to watch only direct children; <c>false</c> to include subdirectories.</param>
+        /// <param name="includeDefaultFiles"><c>true</c> if <c>index</c>/<c>default</c> files participate in the folder scope.</param>
+        /// <param name="tags">Optional tag names restricting invalidation to files sharing at least one tag.</param>
+        /// <param name="categories">Optional category names restricting invalidation to files sharing at least one category.</param>
+        public void AddFolderDependency(
+            string folderPath,
+            bool topOnly,
+            bool includeDefaultFiles = false,
+            IEnumerable<string> tags = null,
+            IEnumerable<string> categories = null)
         {
-            _md.AddFolderDependency(folderPath, topOnly, includeDefaultFiles);
+            _md.AddFolderDependency(folderPath, topOnly, includeDefaultFiles, tags, categories);
         }
 
         /// <summary>Records pagination metadata emitted by <c>PaginatorForFolder</c> for automatic static pagination.</summary>

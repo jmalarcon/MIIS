@@ -677,14 +677,20 @@ namespace MIISHandler
         }
 
         /// <summary>
-        /// Registers a watched folder scope (top folder only or recursive) on this page for incremental static builds.
+        /// Registers a watched folder scope (top folder only or recursive, optionally scoped to specific tags/categories)
+        /// on this page for incremental static builds.
         /// </summary>
-        internal void AddFolderDependency(string folderPath, bool topOnly, bool includeDefaultFiles = false)
+        internal void AddFolderDependency(
+            string folderPath,
+            bool topOnly,
+            bool includeDefaultFiles = false,
+            IEnumerable<string> tags = null,
+            IEnumerable<string> categories = null)
         {
             if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
                 return;
 
-            var dep = new FolderDependency(folderPath, topOnly, includeDefaultFiles);
+            var dep = new FolderDependency(folderPath, topOnly, includeDefaultFiles, tags, categories);
             if (!_folderDependencies.Contains(dep))
                 _folderDependencies.Add(dep);
         }

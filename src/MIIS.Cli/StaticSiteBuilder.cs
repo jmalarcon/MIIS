@@ -653,13 +653,16 @@ namespace MIIS.Cli
                         return false;
                     }
 
-                    var depKey = new FolderDependency(fdep.FolderPath, fdep.TopOnly, fdep.IncludeDefaultFiles);
+                    var depKey = new FolderDependency(fdep.FolderPath, fdep.TopOnly, fdep.IncludeDefaultFiles, fdep.Tags, fdep.Categories);
                     FolderFingerprintResult currentFp = hasher.ComputeFolderFingerprint(depKey, buildNowLocal, fdep.FilterKind, fdep.FilterSlug);
                     if (!string.Equals(currentFp.Fingerprint, fdep.Fingerprint, StringComparison.Ordinal))
                     {
-                        reason = string.IsNullOrEmpty(fdep.FilterKind)
-                            ? "folder-changed:" + Path.GetFileName(fdep.FolderPath)
-                            : $"folder-changed:{Path.GetFileName(fdep.FolderPath)}[{fdep.FilterKind}={fdep.FilterSlug}]";
+                        if (!string.IsNullOrEmpty(fdep.FilterKind))
+                            reason = $"folder-changed:{Path.GetFileName(fdep.FolderPath)}[{fdep.FilterKind}={fdep.FilterSlug}]";
+                        else if (depKey.HasTaxonomyFilter)
+                            reason = $"folder-changed:{Path.GetFileName(fdep.FolderPath)}[related]";
+                        else
+                            reason = "folder-changed:" + Path.GetFileName(fdep.FolderPath);
                         return false;
                     }
                 }
@@ -800,9 +803,11 @@ namespace MIIS.Cli
 
             foreach (FolderDependency fdep in md.FolderDependencies)
             {
-                // Apply taxonomy filtering only to the folder matching this tag/category variant;
-                // auxiliary folders (e.g. _data/authors) remain unfiltered so author edits still invalidate.
-                bool applyFilter = !string.IsNullOrEmpty(taxonomyFilterFolder)
+                // Apply single-slug variant filtering only to unfiltered folder dependencies matching this variant;
+                // taxonomy-scoped dependencies (e.g. RelatedPosts) preserve their own tag/category filters,
+                // and auxiliary folders (e.g. _data/authors) remain unfiltered so author edits still invalidate.
+                bool applyFilter = !fdep.HasTaxonomyFilter
+                    && !string.IsNullOrEmpty(taxonomyFilterFolder)
                     && string.Equals(fdep.FolderPath, taxonomyFilterFolder, StringComparison.OrdinalIgnoreCase);
 
                 string fk = applyFilter ? filterKind : null;
@@ -816,6 +821,8 @@ namespace MIIS.Cli
                     IncludeDefaultFiles = fdep.IncludeDefaultFiles,
                     FilterKind = fk,
                     FilterSlug = fs,
+                    Tags = fdep.Tags.Count > 0 ? fdep.Tags.ToList() : null,
+                    Categories = fdep.Categories.Count > 0 ? fdep.Categories.ToList() : null,
                     Fingerprint = fp.Fingerprint,
                     NextFuturePublishUtc = fp.NextFuturePublishUtc?.ToString("O")
                 });

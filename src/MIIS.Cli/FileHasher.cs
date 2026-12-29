@@ -51,23 +51,29 @@ namespace MIIS.Cli
 
         /// <summary>
         /// Scans and caches all matching MIIS files in <paramref name="dep"/> once per build,
-        /// recording content hashes, publish status, future publish dates, and tag/category slugs
-        /// so both full and taxonomy-filtered fingerprints require zero repeated disk I/O.
+        /// recording content hashes, publish status, future publish dates, and tag/category values &amp; slugs
+        /// so full, single-slug, and taxonomy-scoped fingerprints require zero repeated disk I/O.
         /// </summary>
         public FolderScanSnapshot GetFolderSnapshot(FolderDependency dep, DateTime nowLocal)
         {
-            if (_folderSnapshotCache.TryGetValue(dep, out FolderScanSnapshot cached))
+            // Memoize by the unfiltered base folder scope so hundreds of posts with distinct taxonomy filters
+            // share a single disk scan per folder.
+            FolderDependency baseKey = dep.HasTaxonomyFilter
+                ? new FolderDependency(dep.FolderPath, dep.TopOnly, dep.IncludeDefaultFiles)
+                : dep;
+
+            if (_folderSnapshotCache.TryGetValue(baseKey, out FolderScanSnapshot cached))
                 return cached;
 
-            if (!Directory.Exists(dep.FolderPath))
+            if (!Directory.Exists(baseKey.FolderPath))
             {
                 var missing = new FolderScanSnapshot(false, "MISSING", null, new List<ScannedFolderFile>());
-                _folderSnapshotCache[dep] = missing;
+                _folderSnapshotCache[baseKey] = missing;
                 return missing;
             }
 
-            SearchOption searchOpt = dep.TopOnly ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories;
-            var matchingFiles = Directory.EnumerateFiles(dep.FolderPath, "*.*", searchOpt)
+            SearchOption searchOpt = baseKey.TopOnly ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories;
+            var matchingFiles = Directory.EnumerateFiles(baseKey.FolderPath, "*.*", searchOpt)
                 .Where(f =>
                 {
                     string name = Path.GetFileName(f);
@@ -78,7 +84,7 @@ namespace MIIS.Cli
                     if (!MiisExtensions.Contains(ext))
                         return false;
 
-                    if (!dep.IncludeDefaultFiles && DefaultFileNames.Contains(Path.GetFileNameWithoutExtension(name)))
+                    if (!baseKey.IncludeDefaultFiles && DefaultFileNames.Contains(Path.GetFileNameWithoutExtension(name)))
                         return false;
 
                     return true;
@@ -92,7 +98,7 @@ namespace MIIS.Cli
 
             foreach (string file in matchingFiles)
             {
-                string rel = file.Substring(dep.FolderPath.Length)
+                string rel = file.Substring(baseKey.FolderPath.Length)
                     .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                     .Replace('\\', '/');
                 string hash = HashFile(file);
@@ -100,6 +106,8 @@ namespace MIIS.Cli
 
                 bool isPublished = true;
                 DateTime? futureUtc = null;
+                var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var tagSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var categSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -123,12 +131,16 @@ namespace MIIS.Cli
                         var proxy = new MIISFile(md);
                         foreach (string t in proxy.Tags)
                         {
+                            if (!string.IsNullOrEmpty(t))
+                                tags.Add(t);
                             string slug = SlugHelper.Slugify(t);
                             if (!string.IsNullOrEmpty(slug))
                                 tagSlugs.Add(slug);
                         }
                         foreach (string c in proxy.Categories)
                         {
+                            if (!string.IsNullOrEmpty(c))
+                                categories.Add(c);
                             string slug = SlugHelper.Slugify(c);
                             if (!string.IsNullOrEmpty(slug))
                                 categSlugs.Add(slug);
@@ -140,19 +152,20 @@ namespace MIIS.Cli
                     // Ignore unreadable front-matter during fingerprinting; rendering will surface any real error.
                 }
 
-                items.Add(new ScannedFolderFile(rel.ToLowerInvariant(), hash, isPublished, futureUtc, tagSlugs, categSlugs));
+                items.Add(new ScannedFolderFile(rel.ToLowerInvariant(), hash, isPublished, futureUtc, tags, categories, tagSlugs, categSlugs));
             }
 
             var snapshot = new FolderScanSnapshot(true, HashString(sb.ToString()), earliestFutureUtc, items);
-            _folderSnapshotCache[dep] = snapshot;
+            _folderSnapshotCache[baseKey] = snapshot;
             return snapshot;
         }
 
         /// <summary>
         /// Computes a deterministic fingerprint over all MIIS files matching <paramref name="dep"/>,
-        /// optionally filtered to only files matching a specific tag or category slug.
-        /// Filtered fingerprints allow editing a post with tag <c>alpha</c> to rebuild <c>tag/alpha.html</c>
-        /// while skipping unrelated <c>tag/beta.html</c> and <c>categ/*.html</c> pages.
+        /// optionally filtered by a single variant slug (<paramref name="filterKind"/>/<paramref name="filterSlug"/>)
+        /// or by <see cref="FolderDependency.Tags"/> / <see cref="FolderDependency.Categories"/>.
+        /// Filtered fingerprints allow editing a post with tag <c>alpha</c> to rebuild only affected taxonomy
+        /// and <c>RelatedPosts</c> pages while skipping unrelated pages.
         /// </summary>
         public FolderFingerprintResult ComputeFolderFingerprint(
             FolderDependency dep,
@@ -164,37 +177,69 @@ namespace MIIS.Cli
             if (!snapshot.Exists)
                 return new FolderFingerprintResult("MISSING", null);
 
-            if (string.IsNullOrEmpty(filterKind) || string.IsNullOrEmpty(filterSlug))
-                return new FolderFingerprintResult(snapshot.FullFingerprint, snapshot.NextFuturePublishUtc);
-
-            string cacheKey = $"{dep.FolderPath}|{dep.TopOnly}|{dep.IncludeDefaultFiles}|{filterKind}|{filterSlug}";
-            if (_filteredFingerprintCache.TryGetValue(cacheKey, out FolderFingerprintResult cached))
-                return cached;
-
-            bool isTag = string.Equals(filterKind, "tag", StringComparison.OrdinalIgnoreCase);
-            var sb = new StringBuilder();
-            DateTime? earliestFutureUtc = null;
-
-            foreach (ScannedFolderFile item in snapshot.Items)
+            if (!string.IsNullOrEmpty(filterKind) && !string.IsNullOrEmpty(filterSlug))
             {
-                bool matches = isTag
-                    ? item.TagSlugs.Contains(filterSlug)
-                    : item.CategorySlugs.Contains(filterSlug);
+                string cacheKey = $"{dep.FolderPath}|{dep.TopOnly}|{dep.IncludeDefaultFiles}|{filterKind}|{filterSlug}";
+                if (_filteredFingerprintCache.TryGetValue(cacheKey, out FolderFingerprintResult cached))
+                    return cached;
 
-                if (!matches)
-                    continue;
+                bool isTag = string.Equals(filterKind, "tag", StringComparison.OrdinalIgnoreCase);
+                var sb = new StringBuilder();
+                DateTime? earliestFutureUtc = null;
 
-                sb.Append(item.RelativePathLower).Append('=').Append(item.Sha256).Append('\n');
-                if (item.FuturePublishUtc.HasValue
-                    && (earliestFutureUtc == null || item.FuturePublishUtc.Value < earliestFutureUtc.Value))
+                foreach (ScannedFolderFile item in snapshot.Items)
                 {
-                    earliestFutureUtc = item.FuturePublishUtc.Value;
+                    bool matches = isTag
+                        ? item.TagSlugs.Contains(filterSlug)
+                        : item.CategorySlugs.Contains(filterSlug);
+
+                    if (!matches)
+                        continue;
+
+                    sb.Append(item.RelativePathLower).Append('=').Append(item.Sha256).Append('\n');
+                    if (item.FuturePublishUtc.HasValue
+                        && (earliestFutureUtc == null || item.FuturePublishUtc.Value < earliestFutureUtc.Value))
+                    {
+                        earliestFutureUtc = item.FuturePublishUtc.Value;
+                    }
                 }
+
+                var result = new FolderFingerprintResult(HashString(sb.ToString()), earliestFutureUtc);
+                _filteredFingerprintCache[cacheKey] = result;
+                return result;
             }
 
-            var result = new FolderFingerprintResult(HashString(sb.ToString()), earliestFutureUtc);
-            _filteredFingerprintCache[cacheKey] = result;
-            return result;
+            if (dep.HasTaxonomyFilter)
+            {
+                string cacheKey = $"{dep.FolderPath}|{dep.TopOnly}|{dep.IncludeDefaultFiles}|t:{string.Join(",", dep.Tags)}|c:{string.Join(",", dep.Categories)}";
+                if (_filteredFingerprintCache.TryGetValue(cacheKey, out FolderFingerprintResult cached))
+                    return cached;
+
+                var sb = new StringBuilder();
+                DateTime? earliestFutureUtc = null;
+
+                foreach (ScannedFolderFile item in snapshot.Items)
+                {
+                    bool matches = (dep.Tags.Count > 0 && dep.Tags.Any(t => item.Tags.Contains(t)))
+                        || (dep.Categories.Count > 0 && dep.Categories.Any(c => item.Categories.Contains(c)));
+
+                    if (!matches)
+                        continue;
+
+                    sb.Append(item.RelativePathLower).Append('=').Append(item.Sha256).Append('\n');
+                    if (item.FuturePublishUtc.HasValue
+                        && (earliestFutureUtc == null || item.FuturePublishUtc.Value < earliestFutureUtc.Value))
+                    {
+                        earliestFutureUtc = item.FuturePublishUtc.Value;
+                    }
+                }
+
+                var result = new FolderFingerprintResult(HashString(sb.ToString()), earliestFutureUtc);
+                _filteredFingerprintCache[cacheKey] = result;
+                return result;
+            }
+
+            return new FolderFingerprintResult(snapshot.FullFingerprint, snapshot.NextFuturePublishUtc);
         }
 
         private static string ToHex(byte[] bytes)
@@ -231,6 +276,8 @@ namespace MIIS.Cli
             string sha256,
             bool isPublished,
             DateTime? futurePublishUtc,
+            HashSet<string> tags,
+            HashSet<string> categories,
             HashSet<string> tagSlugs,
             HashSet<string> categorySlugs)
         {
@@ -238,6 +285,8 @@ namespace MIIS.Cli
             Sha256 = sha256;
             IsPublished = isPublished;
             FuturePublishUtc = futurePublishUtc;
+            Tags = tags;
+            Categories = categories;
             TagSlugs = tagSlugs;
             CategorySlugs = categorySlugs;
         }
@@ -246,6 +295,10 @@ namespace MIIS.Cli
         public string Sha256 { get; }
         public bool IsPublished { get; }
         public DateTime? FuturePublishUtc { get; }
+        /// <summary>Normalized tag names (case-insensitive) declared by this file, when listed.</summary>
+        public HashSet<string> Tags { get; }
+        /// <summary>Normalized category names (case-insensitive) declared by this file, when listed.</summary>
+        public HashSet<string> Categories { get; }
         public HashSet<string> TagSlugs { get; }
         public HashSet<string> CategorySlugs { get; }
     }
