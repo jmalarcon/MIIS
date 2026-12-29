@@ -47,6 +47,7 @@
     <Compile Include="FolderTreeCacheDependency.cs" />
     <Compile Include="Paginator.cs" />
     <Compile Include="PaginatorForParamSrc.cs" />
+    <Compile Include="RelatedPostsParamSrc.cs" />
     <Compile Include="TagsFolderParamSrc.cs" />
     <Compile Include="FilesFromFolderParamSrc.cs" />
     <Compile Include="FilesEnumerator.cs" />

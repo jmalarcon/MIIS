@@ -98,18 +98,27 @@ namespace MIISFilesEnumeratorFMS
         #region Caching
         /// <summary>
         /// Adds cache dependencies for the source file depending on the current files being processed.
-        /// Records a structured <see cref="FolderDependency"/> in all modes, and attaches IIS
-        /// <see cref="CacheDependency"/> / <see cref="FolderTreeCacheDependency"/> only when hosted in IIS.
+        /// Records a structured <see cref="FolderDependency"/> (optionally scoped to tags/categories) in all modes,
+        /// and attaches IIS <see cref="CacheDependency"/> / <see cref="FolderTreeCacheDependency"/> only when hosted in IIS.
         /// </summary>
         /// <param name="currentFile">The file currently being rendered.</param>
         /// <param name="folderPath">Physical path to the enumerated folder.</param>
         /// <param name="allFiles">Optional list of files used to compute the next future publish timeout.</param>
         /// <param name="topOnly">If only the top folder is being watched.</param>
         /// <param name="includeDefFiles">Whether <c>index</c>/<c>default</c> files participate in the folder scope.</param>
-        public static void AddFileCacheDependencies(MIISFile currentFile, string folderPath, IEnumerable<MarkdownFile> allFiles, bool topOnly, bool includeDefFiles = false)
+        /// <param name="tags">Optional tag names restricting the recorded <see cref="FolderDependency"/> to matching files.</param>
+        /// <param name="categories">Optional category names restricting the recorded <see cref="FolderDependency"/> to matching files.</param>
+        public static void AddFileCacheDependencies(
+            MIISFile currentFile,
+            string folderPath,
+            IEnumerable<MarkdownFile> allFiles,
+            bool topOnly,
+            bool includeDefFiles = false,
+            IEnumerable<string> tags = null,
+            IEnumerable<string> categories = null)
         {
             //Always record structured folder dependency for incremental static builds
-            currentFile.AddFolderDependency(folderPath, topOnly, includeDefFiles);
+            currentFile.AddFolderDependency(folderPath, topOnly, includeDefFiles, tags, categories);
 
             //Avoid creating FileSystemWatcher-backed CacheDependencies in short-lived CLI static builds.
             if (!MIISRuntimeContext.Current.IsStaticMode)
