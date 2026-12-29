@@ -48,6 +48,35 @@ miis-cli build --source <siteDir> --output <outDir> [--base-url https://example.
 
 Subsequent runs use `<outDir>/.miis-cache.json` to rebuild only pages whose source, templates/`$includes`, `*fragments`, components/FPFs, folder listings, or `Web.config` settings changed, and automatically delete outputs for removed or unpublished pages.
 
+### Automatic Pagination, Tags, and Categories
+
+Pages using `!!PaginatorForFolder`, `!!TagsFromFolder`, or `!!CategsFromFolder` automatically generate clean flat-file pages with granular incremental caching (editing a post only rebuilds matching tag/category pages):
+
+- **Pagination**: `<dir>/page/1.html` .. `<dir>/page/<N>.html` (customize via `StaticPageRoute`; opt out with `StaticPagination: false`)
+- **Tags**: `<dir>/tag/<slug>.html` (customize via `StaticTagRoute`; opt out with `StaticTags: false`)
+- **Categories**: `<dir>/categ/<slug>.html` (customize via `StaticCategRoute`; opt out with `StaticCategs: false`)
+
+Use `{{ paginator.next_page_url }}`, `{{ paginator.previous_page_url }}`, `{{ tag | tag_url }}`, and `{{ categ | categ_url }}` in templates so the exact same URLs work on static hosts and on IIS (with the following `Web.config` URL Rewrite rules in the folder):
+
+```xml
+<rewrite>
+  <rules>
+    <rule name="Pagination" stopProcessing="true">
+      <match url="^page/(\d+)(\.html)?$" />
+      <action type="Rewrite" url="/posts/index.md?page={R:1}" />
+    </rule>
+    <rule name="Tag filter" stopProcessing="true">
+      <match url="^tag/([^/]+?)(\.html)?$" />
+      <action type="Rewrite" url="/posts/index.md?tag={R:1}" />
+    </rule>
+    <rule name="Category filter" stopProcessing="true">
+      <match url="^categ/([^/]+?)(\.html)?$" />
+      <action type="Rewrite" url="/posts/index.md?categ={R:1}" />
+    </rule>
+  </rules>
+</rewrite>
+```
+
 ## Documentation
 
 In the following **video** you can see **how to install IIS** (Internet Information Server) and **the URL Rewrite extension**, and put your first MIIS site to work in a freshly installed Windows Server machine. It includes instructions on how to **install the samples in the source code** that explain all the features of MIIS. Make sure you check all the samples before creating a real site, so that you can take advantage of all the advanced features.
