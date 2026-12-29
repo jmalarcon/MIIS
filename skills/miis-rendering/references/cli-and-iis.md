@@ -1,0 +1,127 @@
+# MIIS CLI Static Mode & IIS Publishing Reference
+
+## 1. `miis-cli` Command & Options
+
+```powershell
+miis-cli build --source <siteDir> --output <outDir> [options]
+```
+
+- `-s, --source <dir>` — MIIS site root (required).
+- `-o, --output <dir>` — Static output directory (required).
+- `--base-url <url>` — Value for `{{baseurl}}`, `{{domain}}`, and `absolute_url` (default `http://localhost`).
+- `--base-path <path>` — Virtual root for `~/` rewriting (default `/`).
+- `-e, --extensions <dir>` — Extra extension DLL folder (repeatable; `<siteDir>\bin` is auto-included if present).
+- `--cache-file <path>` — Incremental manifest path (default `<outDir>\.miis-cache.json`).
+- `--clean` — Ignore manifest and force full rebuild (recommended for verification runs).
+- `--no-assets` — Skip copying static assets.
+- `-v, --verbose` — Log rendered, skipped, unpublished, and deleted files.
+
+Run `miis-cli build --help` if checking for newer flags.
+
+## 2. Static Discovery, Output Mapping, and Assets
+
+- **Rendered pages**: `.md` and `.mdh` outside `TemplatesBasePath` (`~/Templates/`), skipping:
+  - Files or directories starting with `_` (e.g. `_data/`, `_pagination.md`, `_atom.mdh`).
+  - Ignored directories: `bin`, `obj`, `Properties`, `.git`, `.vs`, `node_modules`.
+  - Pages with `Published: false`, future `Date`, or `IsComponent: true` (any stale output for them is deleted).
+- **Output extension** (from Front-Matter `MIME`):
+  - Contains `xml` → `.xml`
+  - Contains `json` → `.json`
+  - `text/plain` → `.txt`
+  - Default → `.html`
+- **Copied static assets**: non-source files excluding `.md`, `.mdh`, `.cs`, `.csproj`, `.user`, `.pdb`, `.config`, `.sln`, `.suo`, and `.html`/`.htm` inside `TemplatesBasePath`. Underscore directories are skipped outside `TemplatesBasePath` (e.g. `_data/`) and preserved inside it (e.g. `Templates/_common_fonts/`).
+
+## 3. Incremental Builds (`.miis-cache.json`, schema v2)
+
+Incremental caching is enabled automatically on every `miis-cli build` (use `--clean` to force a full rebuild; `--cache-file` overrides `<outDir>\.miis-cache.json`):
+
+- **Global fingerprint**: hashes CLI options (`baseUrl`, `basePath`, `naming`, `dateformat`) + SHA-256 of loaded extension DLLs. Any change or schema bump triggers a full rebuild.
+- **Memoized folder scans**: each `(folderPath, topOnly, includeDefaultFiles)` folder is hashed once per build.
+- **Tracked per-page & per-variant dependencies**: source hash, templates/layouts/`$includes`, `*fragments`, FPFs, components, `insertfile` targets & 3rd-party contexts, `DataFromFile` targets, ancestor `Web.config`s, probed missing paths (optional `*fragments` and missing subfolder `Web.config`s), folder listings, scheduled future publish dates, and `DisableCache()`.
+- **Granular taxonomy invalidation**: tag and category variants store a filtered folder fingerprint over only the posts matching that tag/category, so editing one post rebuilds only its matching `tag/*.html` / `categ/*.html` files and skips unrelated variants.
+- **Stale cleanup**: deleted, unpublished, or `IsComponent: true` pages—plus shrunk pagination pages and vanished tags/categories—have their stale outputs removed and empty variant directories pruned automatically.
+
+## 4. Automatic Flat-File Pagination, Tags, and Categories
+
+`miis-cli` automatically emits flat `.html` variants when pages evaluate pagination or taxonomy sources (no manual opt-in needed):
+
+| Feature | Trigger | Default route | Route override (`MIIS:*` / FM) | Opt-out (FM) |
+|---|---|---|---|---|
+| Pagination | `!!PaginatorForFolder` | `<dir>/page/{page}.html` (`1..TotalPages`) | `StaticPageRoute` | `StaticPagination: false` |
+| Tags | `!!FilesFromFolder` + `!!TagsFromFolder` (or `StaticTags: true`) | `<dir>/tag/{slug}.html` | `StaticTagRoute` | `StaticTags: false` |
+| Categories | `!!FilesFromFolder` + `!!CategsFromFolder` (or `StaticCategs: true`) | `<dir>/categ/{slug}.html` | `StaticCategRoute` | `StaticCategs: false` |
+
+- **Slugification**: `SlugHelper.Slugify` strips diacritics, lowercases ASCII alphanumerics, collapses non-alphanumeric runs to `-`, and falls back to `item-<hash>` for non-ASCII-only labels. `FilesFromFolderParamSrc` matches `?tag=` / `?categ=` case-insensitively by exact value **or** by `SlugHelper.Slugify`.
+- **Route collisions**: if multiple pages in the same folder target the same variant path, `index.*` / `default.*` takes precedence and duplicates are skipped.
+
+## 5. IIS Publishing & URL Rewrite Parity (`Web.config`)
+
+Minimal root `Web.config` required for IIS / Azure App Service (plus `MIISHandler.dll` and extension DLLs in `bin/`):
+
+```xml
+<?xml version="1.0"?>
+<configuration>
+  <appSettings>
+    <add key="MIIS:TemplateName" value="mytemplate"/>
+    <add key="MIIS:Layout" value="main.html"/>
+    <add key="MIIS:Caching" value="true"/>
+  </appSettings>
+  <system.web>
+    <compilation debug="false" targetFramework="4.5"/>
+  </system.web>
+  <system.webServer>
+    <handlers>
+      <add name=".md extension" path="*.md" verb="GET" type="MIISHandler.MIISHandler, MIISHandler" resourceType="File" requireAccess="Read"/>
+      <add name=".mdh HTML extension" path="*.mdh" verb="GET" type="MIISHandler.MIISHandler, MIISHandler" resourceType="File" requireAccess="Read"/>
+    </handlers>
+    <defaultDocument enabled="true">
+      <files>
+        <add value="index.md"/>
+        <add value="index.mdh"/>
+      </files>
+    </defaultDocument>
+  </system.webServer>
+</configuration>
+```
+
+Subfolder `Web.config` files need only `<appSettings>` and, for unified IIS + static flat-file URLs (matching `paginator.*_url`, `tag_url`, `categ_url` — see `src/Tests/posts/Web.config`), this `<rewrite>` block:
+
+```xml
+<rewrite>
+  <rules>
+    <rule name="Pagination" stopProcessing="true">
+      <match url="^page/(\d+)(\.html)?$" />
+      <action type="Rewrite" url="/posts/pagination.md?page={R:1}" />
+    </rule>
+    <rule name="Tag filter" stopProcessing="true">
+      <match url="^tag/([^/]+?)(\.html)?$" />
+      <action type="Rewrite" url="/posts/index.md?tag={R:1}" />
+    </rule>
+    <rule name="Category filter" stopProcessing="true">
+      <match url="^categ/([^/]+?)(\.html)?$" />
+      <action type="Rewrite" url="/posts/index.md?categ={R:1}" />
+    </rule>
+    <rule name="ATOM Feed" stopProcessing="true">
+      <match url="^(feed|atom\.xml)$" />
+      <action type="Rewrite" url="/posts/atom.mdh" />
+    </rule>
+  </rules>
+</rewrite>
+```
+
+## 6. IIS vs Static CLI Differences & Verification
+
+Both modes share the rendering engine through `IMIISRuntimeContext` (`MIISRuntimeContext.Current`):
+
+| Feature | IIS (`HttpMIISRuntimeContext`) | `miis-cli` (`StaticMIISRuntimeContext`) |
+|---|---|---|
+| `url`, `filename`, `fileext`, `MIISFile.URL`, `MIISFile.FileName` | Keeps `.md` / `.mdh` (default docs stripped to `/dir/`) | Maps `.md` / `.mdh` to MIME-derived extension (`.html`, `.xml`, `.json`, `.txt`); `MIISFile.FilePath` stays real disk path |
+| Query string / Form / Cookies / Server vars | Resolved via `Request.Params` (disables cache) | Empty, except `page` / `tag` / `categ` injected automatically for flat-file variants |
+| `IsAuthenticated`, `AuthType`, `UserName`, `ClientIP` | From IIS request | `false` / empty strings |
+| IIS URL Rewrite (`<rewrite>`) | Active | Not executed; flat-file `page/`, `tag/`, `categ/` routes match the 3-rule IIS `<rewrite>` block |
+| `HttpStatusCode` | Sets HTTP response status | Ignored (file still emits if published) |
+| Custom extensions | Auto-loaded from `bin/` | Auto-loaded from `<siteDir>/bin` + `-e` dirs |
+
+To keep a feed or special file working in *both* IIS and `miis-cli`, name it without a leading `_` (e.g. `atom.mdh` with `TemplateName: raw` and `MIME: application/atom+xml` → `atom.xml`, as in `src/Tests/posts/`).
+
+**Automated parity & incremental tests**: after building `src/MIIS.sln` with MSBuild, run `dotnet test src/MIIS.Tests/MIIS.Tests.csproj --no-build`.

@@ -33,6 +33,7 @@ dotnet test src\MIIS.Tests\MIIS.Tests.csproj --no-build
 - **Config precedence**: Front-Matter overrides `Web.config` `<appSettings>` key `MIIS:<name>`, which overrides unprefixed `<name>`, which falls back to the code default. Subfolder `Web.config` files override parent folders (e.g. `src/Tests/posts/Web.config`).
 - **DotLiquid statics**: `Template.NamingConvention` (Ruby/snake_case by default; set `naming: csharp` in root `Web.config` to switch) and `Liquid.UseRubyDateFormat` (`dateformat: ruby`) are configured once process-wide.
 - **Unpublished & fragment files**: Setting `Published: false` (or a future `Date`) in Front-Matter returns 404 in IIS and skips standalone HTML emission in CLI while still allowing pages/templates to consume the file as a `*fragment` or data source.
+- **Keep `skills/miis-rendering/` synchronized**: Whenever MIIS rendering behavior, Liquid fields/filters/tags, CLI flags, static generation rules, or IIS rewrite patterns change, update `skills/miis-rendering/SKILL.md` and `skills/miis-rendering/references/` in the same task.
 
 ## Context Pointers
 
